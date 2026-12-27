@@ -22,8 +22,10 @@
 // hotkey, and Phone Guard, which puts you back in your story character as soon as the phone comes up (tick()).
 // docs/KNOWN-LIMITS.md has the details.
 #include "kerosene.h"
+#include "search_text.h"
 
 #include <algorithm>
+#include <unordered_set>
 
 namespace peds {
 namespace {
@@ -571,16 +573,19 @@ std::string label(const models::Model& m) {
 }
 void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::string& filter) {
     auto& all = models::list(models::PEDS);
-    std::string f = util::lower(filter);
-    std::vector<uint64_t> seen;
+    const auto words = searchtext::terms(searchtext::fold(filter));
+    std::unordered_set<uint64_t> seen;
     for (int i : idx) {
-        const models::Model& m = all[size_t(i)];
+        models::Model& m = all[size_t(i)];
         if (!shown(m)) continue;
-        if (!f.empty() && util::lower(m.name).find(f) == std::string::npos && util::lower(label(m)).find(f) == std::string::npos &&
-            util::lower(i18n::name("ped", m.name, label(m))).find(f) == std::string::npos)
-            continue;
-        if (std::find(seen.begin(), seen.end(), m.key) != seen.end()) continue;
-        seen.push_back(m.key);
+        if (!words.empty()) {
+            if (m.pedSearch.empty()) {
+                const std::string english = label(m);
+                m.pedSearch = searchtext::fold(m.name + "\n" + english + "\n" + i18n::name("ped", m.name, english));
+            }
+            if (!searchtext::matches(m.pedSearch, words)) continue;
+        }
+        if (!seen.insert(m.key).second) continue;
         uint64_t key = m.key;
         std::string pretty = i18n::name("ped", m.name, label(m));
         const char* st = m.state > 0 ? "accepted by the game" : m.state < 0 ? "REJECTED by this game build" : "not checked yet";

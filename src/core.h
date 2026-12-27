@@ -213,6 +213,7 @@ struct Model {
     int8_t state = 0;  // 0 unchecked, 1 the game accepts it, -1 rejected
     std::string setup;  // vehicles: 4th column, the version to apply (vpresets::encode: preset=, items=, kind=)
     std::string title;  // vehicles: the game's English name (4th column "title=", 0.11.1), shown when no translation has one
+    std::string pedSearch;  // built on the first filter, discarded with the model on a data or plugin reload
 };
 struct Category {
     std::string name;
