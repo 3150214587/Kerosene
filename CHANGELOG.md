@@ -7,10 +7,28 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 
 ## 0.15.0-alpha+local.zh.1 (local build)
 
-- Add bilingual Simplified Chinese names for the two player models and 382 story characters (#581).
-- Match words across model IDs, English labels and translated names. Reuse the search index until the model data reloads.
-- Match dotted and dotless I in Search All (#542) and use Windows invariant lowercase for non-ASCII text.
-- Include community PRs #561 (additional Chinese translations) and #577 (optional startup message, #573).
+**You can search for characters by mixing Chinese names, English names and model IDs.**
+
+### Added
+
+- **Bilingual character names.** The Simplified Chinese menu lists both player models and 382 story characters
+  in Chinese and English (#581). This build also includes the menu translations from PR #561.
+- **Optional startup message.** Turn off Show Startup Notification in Settings > Appearance to hide the ready
+  message. Warnings about untested game builds still appear (#573, PR #577).
+
+### Changed
+
+- **Character search matches words in any order.** The filter checks each word against the model ID, English
+  label and translated name. It reuses the search index until the model data reloads.
+
+### Fixed
+
+- **Search All treats dotted and dotless I alike.** On Windows it also matches accented letters regardless of
+  case (#542).
+
+### Developer notes
+
+The search tests run without the game. This build has not been tested in game.
 
 ## 0.15.0-alpha (2026-12-25)
 
