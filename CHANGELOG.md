@@ -5,6 +5,13 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.15.0-alpha+local.zh.1 (local build)
+
+- Add bilingual Simplified Chinese names for the two player models and 382 story characters (#581).
+- Match words across model IDs, English labels and translated names. Reuse the search index until the model data reloads.
+- Match dotted and dotless I in Search All (#542) and use Windows invariant lowercase for non-ASCII text.
+- Include community PRs #561 (additional Chinese translations) and #577 (optional startup message, #573).
+
 ## 0.15.0-alpha (2026-12-25)
 
 **KERO Radio with your own songs, a Handling Tuner, a better Police Siren, your own license plate, a screenshot button, police heat that
