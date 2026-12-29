@@ -1,5 +1,6 @@
 // Kerosene - coordinate bookmarks: named X, Y, Z spots saved to Kerosene\bookmarks.txt.
 #include "kerosene.h"
+#include <cstdio>
 
 namespace bookmarks {
 namespace {
@@ -65,6 +66,19 @@ void waypoint() {
     r.mode = teleport::Mode::Ground;
     r.label = i18n::tr("the waypoint");
     teleport::go(r);
+}
+
+bool finitePosition(const Vector3& p) {
+    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
+}
+
+// Keep the precision of bookmarks.txt. A partial paste could turn X Y Z into a different destination.
+void copyCoordinates(const Vector3& p) {
+    if (!finitePosition(p)) return util::notify("Coordinates unavailable");
+    char text[ui::kTextMax + 1];
+    const int n = std::snprintf(text, sizeof(text), "%.3f %.3f %.3f", p.x, p.y, p.z);
+    if (n < 0 || size_t(n) >= sizeof(text)) return util::notify("Coordinates unavailable");
+    util::notify(ui::copyText(text) ? "Coordinates copied" : "Couldn't copy coordinates");
 }
 
 // "X Y Z" (or "X Y": find the ground). Returns 3 or 2 numbers read, 0 if neither.
@@ -166,9 +180,17 @@ int buildMenu() {
                 teleport::go(r);
             });
         })
-        .info("Current Position", "Where you are now.", [] {
-            Vector3 p = game::coords(game::mover());
-            return util::fmt("%.1f  %.1f  %.1f", p.x, p.y, p.z);
+        .action("Copy Coordinates", "Copy your current X Y Z to the clipboard. Paste with Ctrl+V in Go to Coordinates.", [] {
+            const Entity e = game::mover();
+            if (!game::exists(e)) return util::notify("Coordinates unavailable");
+            copyCoordinates(game::coords(e));
+        })
+        .saveAs("Current Position")  // keep existing Favorites
+        .val([] {
+            const Entity e = game::mover();
+            if (!game::exists(e)) return std::string();
+            const Vector3 p = game::coords(e);
+            return finitePosition(p) ? util::fmt("%.1f  %.1f  %.1f", p.x, p.y, p.z) : std::string();
         });
     settingsm::hotkeyRow(ui::get(teleportM), ui::Hotkey::Waypoint, "Waypoint Hotkey");
     settingsm::hotkeyRow(ui::get(teleportM), ui::Hotkey::UndoTeleport, "Undo Teleport Hotkey");
@@ -240,11 +262,17 @@ int buildMenu() {
                 util::notify("Deleted \"%s\"", n.c_str());
                 ui::pop();
             })
-            .info("Coordinates", "", [] {
-                if (g_marks.empty()) return std::string();
-                const Mark& mk = g_marks[size_t(std::max(0, std::min(g_sel, int(g_marks.size()) - 1)))];
-                return util::fmt("%.2f  %.2f  %.2f", mk.pos.x, mk.pos.y, mk.pos.z);
+            .action("Copy Coordinates", "Copy this bookmark's X Y Z without teleporting. Paste with Ctrl+V in Go to Coordinates.", [] {
+                if (g_sel < 0 || g_sel >= int(g_marks.size())) return util::notify("Coordinates unavailable");
+                copyCoordinates(g_marks[size_t(g_sel)].pos);
+            })
+            .saveAs("Coordinates")  // keep existing Favorites
+            .val([] {
+                if (g_sel < 0 || g_sel >= int(g_marks.size())) return std::string();
+                const Vector3& p = g_marks[size_t(g_sel)].pos;
+                return finitePosition(p) ? util::fmt("%.2f  %.2f  %.2f", p.x, p.y, p.z) : std::string();
             });
+        m.items.back().needsSelection = true;
     };
     return teleportM;
 }

@@ -3219,7 +3219,6 @@ namespace {
 // ViceHook calls the keyboard handler once per key transition (never for Windows' auto-repeat), so a held key repeats
 // here: after kRepeatDelay, every kRepeatRate (Windows' defaults are about 0.5 s and 30 a second).
 constexpr double kRepeatDelayText = 0.42, kRepeatRateText = 0.033;
-constexpr size_t kTextMax = 40;  // characters (not bytes) a text box takes, typed or pasted
 
 struct TextEntry {
     bool active = false, live = false;
@@ -3365,26 +3364,10 @@ std::string clipboardLine() {
 #endif
     return util::trim(out);
 }
-void clipboardSet(const std::string& text) {
-#ifdef _WIN32
-    if (text.empty() || !OpenClipboard(nullptr)) return;
-    EmptyClipboard();
-    const std::wstring w = util::toWide(text);
-    if (HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * sizeof(wchar_t))) {
-        if (void* p = GlobalLock(g)) {
-            memcpy(p, w.c_str(), (w.size() + 1) * sizeof(wchar_t));
-            GlobalUnlock(g);
-            if (!SetClipboardData(CF_UNICODETEXT, g)) GlobalFree(g);
-        } else {
-            GlobalFree(g);
-        }
-    }
-    CloseClipboard();
-#endif
-}
 
 // Puts text in at the caret (in place of everything after Ctrl+A), as much as fits in kTextMax characters.
 bool insertText(std::string t, bool sayCut) {
+    if (t.empty()) return false;  // a failed paste leaves the selection alone
     if (g_text.all) {
         g_text.value.clear();
         g_text.caret = 0;
@@ -3470,8 +3453,8 @@ KeyResult textKey(int vk, bool repeat, bool shift, bool ctrl, bool alt) {
     if (ctrl && !alt) {  // shortcuts (Ctrl+Alt is AltGr: a character on many layouts)
         switch (vk) {
         case 'A': g_text.all = !v.empty(); return KeyResult::None;
-        case 'C': clipboardSet(v); return KeyResult::None;
-        case 'X': clipboardSet(v); return clearAll() ? KeyResult::Changed : KeyResult::None;
+        case 'C': copyText(v); return KeyResult::None;
+        case 'X': return copyText(v) && clearAll() ? KeyResult::Changed : KeyResult::None;
         case 'V': return insertText(clipboardLine(), true) ? KeyResult::Changed : KeyResult::None;
         default: return KeyResult::None;  // other Ctrl+letters type nothing (Ctrl+A isn't an "a")
         }
@@ -3825,6 +3808,33 @@ float SnapY(float y) { return std::round(y * g_winH) / g_winH; }
 float PX(float px) { return px / g_winW; }
 float PY(float py) { return py / g_winH; }
 float winAspect() { return g_winW / g_winH; }
+
+bool copyText(const std::string& text) {
+#ifdef _WIN32
+    const std::wstring w = util::toWide(text);
+    if (w.empty()) return false;
+    HWND owner = gameWindow();
+    if (!owner) return false;
+    const size_t bytes = (w.size() + 1) * sizeof(wchar_t);
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, bytes);
+    if (!g) return false;
+    void* p = GlobalLock(g);
+    if (!p) { GlobalFree(g); return false; }
+    memcpy(p, w.c_str(), bytes);
+    GlobalUnlock(g);
+    // Prepare the text before clearing the clipboard. Windows takes ownership only on success.
+    bool copied = false;
+    if (OpenClipboard(owner)) {
+        copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, g) != nullptr;
+        CloseClipboard();
+    }
+    if (!copied) GlobalFree(g);
+    return copied;
+#else
+    (void)text;
+    return false;
+#endif
+}
 
 namespace {
 bool g_drew = false;  // rect or text drew this frame (wine::frame: Gamescope, #38)
