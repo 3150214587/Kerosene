@@ -4977,6 +4977,26 @@ int linkByKey(const std::vector<Item>& items, const std::string& key) {
         if (items[i].type == Type::Link && sameKey(items[i].key, key)) return int(i);
     return -1;
 }
+// A selection-dependent action must reach exactly one target, even after its keys go through settings.ini.
+// Check both when adding a favorite and when using one saved before a duplicate appeared.
+bool canRestoreSelection(const RowRef& r, int target) {
+    if (!r.chainKnown || r.chain.empty()) return false;
+    int page = 0;
+    const Item* link = nullptr;
+    for (std::string key : r.chain) {
+        for (char& c : key)
+            if (c == '|' || c == '=' || c == '\n' || c == '\r') c = ' ';
+        link = nullptr;
+        for (const Item& it : get(page).items) {
+            if (it.type != Type::Link || !sameKey(it.key, key)) continue;
+            if (link) return false;
+            link = &it;
+        }
+        if (!link || link->target < 0 || link->target >= menuCount()) return false;
+        page = link->target;
+    }
+    return page == target && link && link->fn;
+}
 int rowByKey(const std::vector<Item>& items, const std::string& key) {
     for (size_t i = 0; i < items.size(); ++i)
         if (sameKey(items[i].key, key)) return int(i);
@@ -5059,6 +5079,7 @@ bool currentRef(RowRef* out) {
     r.key = it.key;
     if (f.chain) r.chain = *f.chain;
     else r.chainKnown = false;
+    if (it.needsSelection && !canRestoreSelection(r, f.menu)) return false;
     *out = std::move(r);
     return true;
 }
@@ -5088,6 +5109,7 @@ int findRef(const RowRef& r, int* index, bool* live, bool* setupOut) {
         setup = true;  // opened by an action: what it set up isn't known
     }
     const int i = rowByKey(get(page).items, r.key);
+    if (i >= 0 && get(page).items[size_t(i)].needsSelection && !canRestoreSelection(r, page)) return -1;
     if (index) *index = i;
     if (live) *live = i >= 0 && !setup;
     if (setupOut) *setupOut = setup;
@@ -5130,6 +5152,8 @@ bool goToRef(const RowRef& r, bool run) {
     std::vector<Item>& items = get(f.menu).items;
     const int i = rowByKey(items, r.key);
     if (i < 0) return lost("no row", r.key);
+    if (items[size_t(i)].needsSelection && !canRestoreSelection(r, f.menu))
+        return lost("missing or ambiguous selection", r.key);
     f.sel = i;
     clampScroll(f, int(items.size()));
     g_snap = true;
