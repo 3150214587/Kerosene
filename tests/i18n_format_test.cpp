@@ -22,6 +22,9 @@ std::vector<std::string> readLines(const std::wstring& path) {
         "text.1F78D90E823ED056=%d outfit slots",
         "text.0A9CDF61BDB4A892=Body Shape: %s",
         "text.8FA7D64D12447AAA=%d%%",
+        "text.996AFF766FB581E7=Label: %s",
+        "name.test.partial=%d of %d",
+        "name.test.percent=Save 20% off",
         "name.test.literal=100% is enough",
         "name.test.wrong=Count: %d",
     };
@@ -29,6 +32,9 @@ std::vector<std::string> readLines(const std::wstring& path) {
         "text.1F78D90E823ED056=服装栏位",
         "text.0A9CDF61BDB4A892=体型：%s",
         "text.8FA7D64D12447AAA=",
+        "text.996AFF766FB581E7=标签",
+        "name.test.partial=共 %d 个",
+        "name.test.percent=省两成",
         "name.test.literal=足够了",
         "name.test.wrong=数量：%s",
         "name.test.extra=额外",
@@ -46,6 +52,9 @@ int main() {
     i18n::setLanguage("zh-CN");
     check(i18n::tr("%d outfit slots") == "%d outfit slots", "missing count");
     check(i18n::tr("%d%%") == "%d%%", "empty translation of a percentage");
+    check(i18n::tr("Label: %s") == "Label: %s", "missing string argument");
+    check(i18n::name("test", "partial", "%d of %d") == "%d of %d", "one of two counts missing");
+    check(i18n::name("test", "percent", "Save 20% off") == "省两成", "percent followed by a space");
     check(i18n::tr("Body Shape: %s") == "体型：%s", "matching format");
     check(i18n::name("test", "literal", "100% is enough") == "足够了", "percent in prose");
     check(i18n::name("test", "wrong", "Count: %d") == "Count: %d", "different conversion");
