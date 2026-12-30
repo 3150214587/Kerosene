@@ -42,11 +42,13 @@ namespace vautodrive {
 namespace {
 // GTA V driving-style flags (the task's int). Unverified in GTA VI: if a style misbehaves, the log line says which.
 struct Style { const char* name; int flags; float aggression; bool road; };
+// ground), 0x40000000 join the road in its direction. D-E-N-U tried some in GTA VI (#229) and they do the same: 1 and 0x40000000
+// keep the car behind others, 8 takes it round standing and slow ones, 0x80000 overtakes.
 // with 1 and 0x40000000, and waited behind whoever stopped at a light (#351; akarakalp's #420 took out the 1). Now see the top.
 const Style kStyles[] = {
     {"Calm (obeys traffic)", 786603, 0.0f, true},                        // stops at lights, keeps to its lane
-    {"Fast (avoids traffic)", 786468, 0.5f, true},                       // overtakes and goes round traffic, ignores lights
     {"Off-Road (shortest way)", 786468 | 256 | 512 | 2097152 | 4194304, 1.0f, false},  // straight at it, across fields
+    {"Fast (avoids traffic)", kQuick, 0.5f, true, {5.0f, 3.5f}, 0.8f, 2.0, {4.0f, 2.5f}, 1.0f},  // overtakes and goes round traffic, ignores lights
     {"Aggressive (rushed)", kQuick, 1.0f, true, {7.5f, 5.5f}, 0.9f, 0.75, {6.5f, 4.0f}, 1.5f},  // the same, faster round bends and past whoever stands
 };
 constexpr int kStyleCount = int(sizeof kStyles / sizeof *kStyles);
