@@ -256,6 +256,10 @@ std::wstring findStore(std::string* tried) {
 #endif
     return std::wstring();
 }
+std::wstring gameFolderNow() {
+    const std::wstring store = findStore(nullptr), tail = L"\\data\\ttdb\\ui\\ttdb_ui.ttpf";
+    return store.size() > tail.size() ? store.substr(0, store.size() - tail.size()) : std::wstring();
+}
 
 // The thread: opens the store once, then decodes what's asked, newest first. It holds its own reference to
 // Kerosene.asi and ends by itself after kIdle seconds with nothing asked, or when Kerosene unloads, so a plugin
