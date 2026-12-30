@@ -8668,6 +8668,12 @@ int main() {
                           loggedSince("in their own model's look 0", t7) == 1,
                       "failsafe: Restore Jason (First Good Point): no key works, his own look 0 brings head and body, then the first point 1:1 (no scarf) (%s)",
                       metaped::list(metaped::simLook).c_str());
+                {   // 0.15.5 (#551): the game too full to load his head: it says that, not that the save is damaged
+                    const auto dressLook = looks::simDress; const auto builds = metaped::simDress;
+                    looks::simDress = [](const Ped&, int) {};
+                    for (int i = 0; i < 6000 && (jobs::busy() || i < 5); ++i) frame();
+                    metaped::simRoom = -1; looks::simDress = dressLook; metaped::simDress = builds;
+                }
                 // Restore Original Character on an invisible Jason with nothing of a look on him: not "already your own
                 // character", the failsafe repairs him.
                 for (auto [it, c] : std::initializer_list<std::pair<uint32_t, const char*>>{{uint32_t(ownHead), "heads"}, {bodyTop, "basetops"}, {bodyBottom, "basebottoms"}})
@@ -9218,6 +9224,8 @@ int main() {
                 }
                 metaped::simUnregistered.clear();
                 looks::simPin = nullptr; looks::simOn = looksWas;
+                bool done = false; int in = 0;
+                metaped::simHeld.clear(); metaped::simRequests.clear();
             }
             {   // 0.14.1 (#317, Vodka 0.7.7: "Outfits with Extra Pieces fail to reload"). Kaidan-29's log: a saved outfit with NPC
                 // kit pieces, worn after a restart. The outfit's build asked for the pieces' keys at once, before wearOnPed had

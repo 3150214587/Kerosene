@@ -212,6 +212,7 @@ const uint8_t kNopSig[] = {0xC3, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC,
 const uint8_t kResolveSig[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F, 0x1C, 0xFB, 0x48, 0x85};
 // One piece onto any ped (0.10.0): see the top of the file.
 constexpr uint64_t kKeyRva = 0x01A67930, kResidentRva = 0x019E4DD0, kRequestRva = 0x007A0E80;
+constexpr uint64_t kReleaseRva = 0x00C3C670, kStoreRva = 0x078A94E8;
 constexpr uint32_t kModelInfoOff = 0x20, kGenderOff = 0x264, kGenderOther = 0xF6A70676u;
 constexpr uint64_t kRemoveItemRva = 0x019E50C0;  // RemoveMetaPedItem(u32 ecs handle, u32 item, u32 hide proxy 0)
 const uint8_t kRemoveItemSig[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x44, 0x89, 0xC3, 0x89, 0xD6, 0x89, 0xCD, 0xE8};
@@ -222,6 +223,8 @@ const uint8_t kKeySig[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x44,
                            0x89, 0x11, 0x44, 0x89, 0x49, 0x04, 0x66, 0xC7, 0x41, 0x09};
 const uint8_t kResidentSig[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xCE, 0x48, 0x8D, 0x7C, 0x24, 0x20,
                                 0x48, 0x89, 0xF9, 0x48, 0x89, 0xF2, 0xE8};
+const uint8_t kReleaseSig[] = {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x83, 0x39, 0x00, 0x0F, 0x84, 0x4B, 0x01, 0x00, 0x00,
+                               0x48, 0x89, 0xCE, 0x48, 0x8D, 0x4C, 0x24, 0x28, 0x48, 0x89, 0xF2};
 const uint8_t kRequestSig[] = {0x56, 0x57, 0x48, 0x83, 0xEC, 0x78, 0x4C, 0x89, 0xC8, 0x4C, 0x8B, 0x8C, 0x24, 0xB8, 0x00,
                                0x00, 0x00, 0x48, 0x89, 0xCF, 0x48, 0x8B, 0x8C, 0x24, 0xB0, 0x00, 0x00, 0x00};
 const uint8_t kMetaSig[] = {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00, 0x06, 0x00};
@@ -248,6 +251,7 @@ using FillFn = uint64_t(__fastcall*)(uint32_t, uint64_t, const uint32_t*, uint64
 using BuildFn = uint8_t(__fastcall*)(uint32_t, uint8_t, const Delegate*, const Delegate*);
 using KeyFn = uint8_t*(__fastcall*)(uint8_t*, uint32_t, uint32_t, uint32_t);
 using ResidentFn = uint8_t(__fastcall*)(const uint8_t*);
+using ReleaseFn = void(__fastcall*)(const uint8_t*);
 using RequestFn = void*(__fastcall*)(uint8_t*, const uint8_t*, uint32_t, const float*, const Delegate*, const Delegate*);
 using RemoveItemFn = void(__fastcall*)(uint32_t, uint32_t, uint32_t);
 
@@ -639,6 +643,15 @@ int guardedRequest(const uint8_t* key) {
     }
 }
 
+bool guardedRelease(const uint8_t* key) {
+    __try {
+        reinterpret_cast<ReleaseFn>(g_base + kReleaseRva)(key);
+int guardedRoom() {
+        if (!readable(store, 0x18)) return -1;
+        const int fit = *reinterpret_cast<const int*>(store + 0x0C), used = *reinterpret_cast<const int*>(store + 0x10);
+        return fit > 0 && fit < 0x20000 && used >= 0 && used <= fit ? fit - used : -1;
+    }
+}
 // The ped's object and its MetaPed object, looked up again every time (a ped can be rebuilt or deleted).
 bool objects(const Ped& p, uint64_t* ped, uint64_t* meta, std::string* why) {
     *ped = *meta = 0;
@@ -757,6 +770,7 @@ bool rebuild(const Ped& p, std::string* why) {
         util::log("metaped: rebuild: %s", kStep[step]);
         return false;
     }
+    std::vector<Component> on;
     return true;
 }
 
@@ -826,6 +840,14 @@ int pieceLoaded(const PieceKey& k) {
     return guardedResident(key);
 }
 
+bool releasePiece(const PieceKey& k) {
+    if (!ok) ok = sameLogged("release", kReleaseRva, kReleaseSig, sizeof kReleaseSig) ? 1 : -1;
+    if (ok < 0) return false;
+    alignas(16) uint8_t key[16] = {};
+    memcpy(key, &k.lo, 8);
+    memcpy(key + 8, &k.hi, 4);
+    if (guardedRelease(key)) return true;
+}
 bool requestPiece(const PieceKey& k, std::string* why) {
     if (!canWear(why)) return false;
     alignas(16) uint8_t key[16] = {};
@@ -834,6 +856,7 @@ bool requestPiece(const PieceKey& k, std::string* why) {
     const int r = guardedRequest(key);
     if (r < 0) { if (why) *why = "the game's loader faulted (switched off for this session)"; util::log("metaped: request faulted; switched off"); return false; }
     if (!r && why) *why = "the game wouldn't load it";
+    if (r == 1) noteAsked(k);
     return r == 1;
 }
 
@@ -981,7 +1004,7 @@ bool pieceKey(const Ped&, uint32_t item, PieceKey* out, std::string* why, uint32
     if (!supported(why)) return false;
     if (!item || simNoKey.count(item) || (pack && pack != 0x44E21C90u && simNoKey.count(pack)) ||
         ((!pack || pack == 0x44E21C90u) && simDefaultPackOnly.count(item))) { if (why) *why = "the game has no such piece for this body"; return false; }
-    out->lo = item;
+    out->lo = item | (uint64_t(pack) << 32);
     out->hi = 0xFF0F0001u;
     out->gender = 1;
     return true;
@@ -996,14 +1019,21 @@ int pieceLoaded(const PieceKey& k) {
     auto it = simRequests.find(uint32_t(k.lo));
     return it != simRequests.end() && it->second >= simLoadRequests ? 1 : 0;
 }
+bool releasePiece(const PieceKey& k) { --simHeld[uint32_t(k.lo)]; return true; }
 bool requestPiece(const PieceKey& k, std::string* why) {
     if (!supported(why)) return false;
     ++simRequests[uint32_t(k.lo)];
+    ++simHeld[uint32_t(k.lo)];
+    noteAsked(k);
     if (simUnregistered.count(uint32_t(k.lo))) simSpoiled.insert(uint32_t(k.lo));
     return true;
 }
 #endif
 
+double noRoomAt() { return g_noRoomAt; }
+    static double said = -60;
+void askedTick(double now) {
+        });
 bool wearPiece(const Ped& p, const PieceKey& k) {
     if (!k.lo || !game::exists(p)) return false;
     note(p);

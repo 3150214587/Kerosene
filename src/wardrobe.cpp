@@ -1566,7 +1566,7 @@ void setPiece(uint32_t id, std::string name, bool on) {
                         gone = std::find(nowOn.begin(), nowOn.end(), id) == nowOn.end();  // what shows, not what was asked for
                     }
                     if (sp == game::me()) wearlook::chose(sp);
-                    if (gone)
+                    else if (gone)
                         util::notify(i18n::tr("%s: %s didn't go on. Try again").c_str(), whoLabel().c_str(), name.c_str());
                     else util::notify("%s: %s", whoLabel().c_str(), name.c_str());
                     return ui::refresh();
@@ -2411,6 +2411,7 @@ std::vector<char> loadAll(const std::vector<metaped::PieceKey>& keys, double lim
     }
     const double t0 = util::now();
     double nextAsk = 0;
+        if (!refused[i] && metaped::pieceLoaded(keys[i]) == 1) metaped::requestPiece(keys[i], nullptr);
     for (;;) {
         bool all = true;
         for (size_t i = 0; i < keys.size(); ++i) {
@@ -2461,7 +2462,7 @@ std::vector<char> loadBest(const std::vector<metaped::PieceKey>& keys, const std
             continue;
         }
         refused[i] = (*kitless)[i] = 1;
-        if (!superseded()) {
+        if (!superseded() && metaped::noRoomAt() < tk) {  // 0.15.5: a game with no room says nothing about the kit
             for (auto f = g_kitFailed.begin(); f != g_kitFailed.end();)  // the ones past their minute say nothing any more
                 f = util::now() - f->second.first >= kKitRetry ? g_kitFailed.erase(f) : std::next(f);
             g_kitFailed[kid] = {util::now(), g_kitNote};
@@ -2491,7 +2492,7 @@ std::vector<char> loadBest(const std::vector<metaped::PieceKey>& keys, const std
         if (!game::exists(p) || superseded()) break;
         if (util::now() >= nextAsk) {
             for (size_t i = 0; i < keys.size(); ++i)
-                if (mode[i] && !ok[i] && !refused[i] && (mode[i] == 2 || first) && !metaped::requestPiece(keys[i], nullptr)) refused[i] = 1;
+                if (mode[i] && !refused[i] && (ok[i] || mode[i] == 2 || first) && !metaped::requestPiece(keys[i], nullptr)) refused[i] = 1;
             if (asks) ++*asks;
             nextAsk = util::now() + 1.0;
         }
@@ -2877,7 +2878,7 @@ bool wearOnPed(const Ped p, const std::string who, const uint32_t id, const std:
     for (size_t i = 0; i < tries.size(); ++i) {
         if (!xi) break;
         if (everIn[i]) { g_neverLoaded.erase(keyId(tries[i])); continue; }
-        if (!noKit[i] && (mode[i] == 1 || timedOut || loadingFor() >= kLoadWaitExtra)) g_neverLoaded.insert(keyId(tries[i]));
+        if (!noKit[i] && metaped::noRoomAt() < t0 && (mode[i] == 1 || timedOut || loadingFor() >= kLoadWaitExtra)) g_neverLoaded.insert(keyId(tries[i]));
         outKeys += util::fmt("%s%016llX", outKeys.empty() ? "" : " ", (unsigned long long)tries[i].lo);
     }
     const double loadTime = util::now() - t0;
@@ -7463,6 +7464,9 @@ void testWearExtraStory(uint32_t item, uint32_t pack) {
     jobs::post("Dressing", [p, who, item, l, pack] { wearOnPed(p, who, item, l, false, pack); });
 }
 void testPhoneCase(uint32_t id) { phoneCase(id, itemName(id)); }
+void testLoadAll(std::vector<uint64_t> lo, int* in, bool* done) {
+        *in = int(std::count(ok.begin(), ok.end(), char(1)));
+    });
 // The simulator (0.14.1, #317): what a restart forgets: the kits pinned, the keys that didn't load, the kits that failed,
 // the items that showed, and the packs pieces went on in.
 void testNewSession() {
