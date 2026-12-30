@@ -36,7 +36,7 @@ Not sure? Download either one and run `install.bat`: it finds your game and tell
 
 ## New in 0.15.5
 
-What was checked in game and what wasn't, and who reported what: the [changelog](CHANGELOG.md).
+The full list of changes, and who reported what, is in the [changelog](CHANGELOG.md).
 
 **New**
 - **Barber, Nails, Tattoo, Clothes and Mod Shop Anywhere** (EXP): the game's own shop menus right where you stand, free of charge, by [D-E-N-U](https://github.com/D-E-N-U) ([#446](https://github.com/ACDevkit/Kerosene/pull/446)). Save your game before you try them
