@@ -330,12 +330,12 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
 // counted together ("Full Upgrade: 9 of 9 parts on").
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
-void beginBatch(const std::string& what);
 bool upgradePlan(const Vehicle& v, int goal, std::map<uint32_t, uint32_t>* out);  // a full upgrade's parts by slot, for a vperf::Goal
 std::map<uint32_t, uint32_t> stockParts(const Vehicle& v, bool upgrades);  // what the slots Kerosene changed held before; upgrades: only a full upgrade's slots
 size_t partsSignature(const Vehicle& v);  // changes whenever a part goes on or off
 // Parts on (0: the slot emptied), without a word; how many. `refused`: the slots that didn't take theirs.
 int putParts(const Vehicle& v, const std::map<uint32_t, uint32_t>& parts, std::vector<uint32_t>* refused);
+void beginBatch(const std::string& what);  // "": they're checked, and nothing is said (0.15.5)
 void endBatch();
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
 // Spawn by Hash (0.12.0): a part by its item hash.
