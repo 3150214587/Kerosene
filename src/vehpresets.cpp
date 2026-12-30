@@ -98,6 +98,14 @@ std::vector<uint32_t> possible(const Vehicle& v) { return arrayCall(kPossible, v
 
 std::vector<uint32_t> items(const Vehicle& v) { return arrayCall(kItemsOn, v); }
 
+// 0.15.5 (#492): a vehicle needs the game's mod component to hold parts. kItemsOn looks for it first and hands a list over
+// only when it's there (one without parts too). The natives that fit a part (0xF8D9720AB9633C40), take one off
+bool unmoddable(const Vehicle& v) {
+    if (!game::exists(v) || !game::nativeOk(kItemsOn)) return false;
+    alignas(16) uint64_t buf[8] = {};
+    vh::invoke<void>(kItemsOn, v, reinterpret_cast<Any>(buf));
+    return buf[0] == 0;
+}
 bool apply(const Vehicle& v, uint32_t preset) {
     if (!game::exists(v) || !preset || !game::nativeOk(kApply)) return false;
     vh::invoke<void>(kApply, v, uint64_t(preset));
