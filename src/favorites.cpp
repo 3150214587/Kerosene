@@ -81,7 +81,8 @@ ui::RowRef kept(ui::RowRef r) {
 std::string markOf(const std::string& page, const std::string& key) { return page + "|" + key; }
 void remark() {
     g_marks.clear();
-    for (const Fav& f : g_favs) g_marks.insert(markOf(f.ref.page, f.ref.key));
+    for (const Fav& f : g_favs)
+        if (!f.ref.invalidated()) g_marks.insert(markOf(f.ref.page, f.ref.key));
 }
 int indexOf(const ui::RowRef& r) {
     const ui::RowRef k = kept(r);
@@ -510,6 +511,21 @@ void addKind(const char* kind, const char* title, const char* desc, std::functio
     g_kinds.push_back(Kind{kind, title, desc, std::move(row)});
 }
 bool has(const ui::RowRef& r) { return indexOf(r) >= 0; }
+
+// A released name can later select a different item. Keep the favorite so it can be removed, but
+// persist the missing selection even if a link with that name comes back.
+void invalidateSelection(const std::string& page, const std::string& key, const std::string& name) {
+    const std::string link = clean(name);
+    bool changed = false;
+    for (Fav& f : g_favs) {
+        ui::RowRef& r = f.ref;
+        if (r.page == page && r.key == key && r.chainKnown && !r.chain.empty() && r.chain.back() == link) {
+            r.chainKnown = false;
+            changed = true;
+        }
+    }
+    if (changed) save();
+}
 
 bool marked(int menu, const ui::Item& it) {
     if (menu == g_menu || menu == g_orgMenu || menu == g_itemMenu || menu == g_kindMenu) return false;  // Favorites: every row is one

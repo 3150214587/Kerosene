@@ -4981,6 +4981,8 @@ int linkByKey(const std::vector<Item>& items, const std::string& key) {
 // Check both when adding a favorite and when using one saved before a duplicate appeared.
 bool canRestoreSelection(const RowRef& r, int target) {
     if (!r.chainKnown || r.chain.empty()) return false;
+    // The final key ends the INI value. A trailing separator becomes a space and is trimmed on load.
+    if (r.chain.back().empty() || r.chain.back().find_last_not_of(" |=\t\r\n") != r.chain.back().size() - 1) return false;
     int page = 0;
     const Item* link = nullptr;
     for (std::string key : r.chain) {
@@ -5079,7 +5081,8 @@ bool currentRef(RowRef* out) {
     r.key = it.key;
     if (f.chain) r.chain = *f.chain;
     else r.chainKnown = false;
-    if (it.needsSelection && !canRestoreSelection(r, f.menu)) return false;
+    // Rename changes the bookmark page's title while its incoming link still has the old name.
+    if (it.needsSelection && (!canRestoreSelection(r, f.menu) || r.chain.back() != m.title)) return false;
     *out = std::move(r);
     return true;
 }
@@ -5087,7 +5090,7 @@ int findRef(const RowRef& r, int* index, bool* live, bool* setupOut) {
     if (index) *index = -1;
     if (live) *live = false;
     if (setupOut) *setupOut = false;
-    if (r.key.empty()) return -1;
+    if (r.key.empty() || r.invalidated()) return -1;
     int page = -1;
     bool setup = false;  // a link on the way sets something up first (a category): the rows behind it need it
     if (r.chainKnown) {
@@ -5116,6 +5119,7 @@ int findRef(const RowRef& r, int* index, bool* live, bool* setupOut) {
     return page;
 }
 bool goToRef(const RowRef& r, bool run) {
+    if (r.invalidated()) return false;
     if (!g_open) open();
     textInputStop();
     g_nav.clear();

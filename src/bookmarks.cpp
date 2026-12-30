@@ -239,7 +239,11 @@ int buildMenu() {
          })
             .action("Rename...", "Give it a new name.", [] {
                 ui::textInput("New name:", g_marks[size_t(g_sel)].name, [](const std::string& s) {
-                    g_marks[size_t(g_sel)].name = clean(s);
+                    Mark& mark = g_marks[size_t(g_sel)];
+                    const std::string name = clean(s);
+                    if (name == mark.name) return;
+                    favorites::invalidateSelection("bookmark", "Coordinates", mark.name);
+                    mark.name = name;
                     save();
                     ui::refresh();
                 });
@@ -256,6 +260,7 @@ int buildMenu() {
                 if (t >= g_deleteArmed) { g_deleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
                 g_deleteArmed = 0;
                 std::string n = g_marks[size_t(g_sel)].name;
+                favorites::invalidateSelection("bookmark", "Coordinates", n);
                 g_marks.erase(g_marks.begin() + g_sel);
                 g_sel = -1;
                 save();
