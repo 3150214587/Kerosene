@@ -86,7 +86,7 @@ std::string lookup(const std::string& key, std::string_view fallback) {
 
 // The printf conversions in a string, found the way tools/validate_locales.py finds them (so "100% is" is prose,
 // not "% i"): %%, then flags -+#0, width, .precision, ll / l / z, and one of diuoxXfFeEgGcs.
-std::vector<std::string> formatSpecs(const std::string& s) {
+std::vector<std::string> formatSpecs(const std::string& s, bool plainTranslation = false) {
     auto conv = [](char c) { return c != 0 && std::strchr("diuoxXfFeEgGcs", c) != nullptr; };
     auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
     std::vector<std::string> out;
@@ -108,6 +108,12 @@ std::vector<std::string> formatSpecs(const std::string& s) {
         if (s.compare(k, 2, "ll") == 0 && k + 2 < s.size() && conv(s[k + 2])) k += 2;
         else if (k + 1 < s.size() && (s[k] == 'l' || s[k] == 'z') && conv(s[k + 1])) ++k;
         if (k < s.size() && conv(s[k])) {
+            // For a translation with no '%' only, read a number followed by a percent and a
+            // word ("20%off") as prose. Keep checking the rest of the source for real arguments.
+            if (plainTranslation && i > 0 && digit(s[i - 1]) && k == i + 1 && k + 1 < s.size()) {
+                const char c = s[k + 1];
+                if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) continue;
+            }
             out.push_back(s.substr(i, k + 1 - i));
             i = k;
         }
@@ -139,9 +145,10 @@ bool setLanguage(const std::string& requested) {
             const auto& [key, value] = *it;
             const auto en = english.find(key);
             // Check both sides: a translation can drop every placeholder and have no '%' left.
-            if (value.find('%') != std::string::npos || (en != english.end() && en->second.find('%') != std::string::npos)) {
+            const bool plain = value.find('%') == std::string::npos;
+            if (!plain || (en != english.end() && en->second.find('%') != std::string::npos)) {
                 const bool ok = !hasPercentN(value) &&
-                                (en == english.end() ? formatSpecs(value).empty() : formatSpecs(en->second) == formatSpecs(value));
+                                (en == english.end() ? formatSpecs(value).empty() : formatSpecs(en->second, plain) == formatSpecs(value));
                 if (!ok) {
                     if (++dropped <= 5) util::log("i18n: %s %s: its format doesn't match the English; English is shown", selected.c_str(), key.c_str());
                     it = entries.erase(it);

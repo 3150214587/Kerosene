@@ -12,6 +12,11 @@ import sys
 FORMAT = re.compile(r"%(?:%|[-+#0]*\d*(?:\.\d+)?(?:ll|l|z)?[diuoxXfFeEgGcs])")
 
 
+# As in i18n.cpp, allow "20%off" as prose only when the translation has no percent
+# signs. Width, length modifiers, %% and other conversions still have to match.
+COMPACT_PERCENT = re.compile(r"(?<=[0-9])%[diuoxXfFeEgGcs](?=[a-zA-Z])")
+
+
 def read(path: Path):
     values = {}
     duplicates = []
@@ -44,7 +49,8 @@ def main() -> int:
         for key, source in english.items():
             if not key.startswith("text.") or key not in values:
                 continue
-            if FORMAT.findall(source) != FORMAT.findall(values[key]):
+            expected = COMPACT_PERCENT.sub("", source) if "%" not in values[key] else source
+            if FORMAT.findall(expected) != FORMAT.findall(values[key]):
                 errors.append(f"format mismatch in {name}: {source!r} -> {values[key]!r}")
     if errors:
         for error in errors:

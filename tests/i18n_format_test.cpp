@@ -25,6 +25,13 @@ std::vector<std::string> readLines(const std::wstring& path) {
         "text.996AFF766FB581E7=Label: %s",
         "name.test.partial=%d of %d",
         "name.test.percent=Save 20% off",
+        "text.1FAD3114411DFA62=Save 20%off",
+        "text.AF453B1F19511940=Save 20%off on %d items",
+        "text.E010457208116C1B=%sfoo",
+        "text.B4815D7E1A0EFC45=Room 2%d",
+        "text.E0A43C8BBACCD06D=Level 3%lld",
+        "text.DB8BBC069EA0F067=Save 20%off today",
+        "text.7AE12002B3107990=Charge 10%%",
         "name.test.literal=100% is enough",
         "name.test.wrong=Count: %d",
     };
@@ -35,6 +42,13 @@ std::vector<std::string> readLines(const std::wstring& path) {
         "text.996AFF766FB581E7=标签",
         "name.test.partial=共 %d 个",
         "name.test.percent=省两成",
+        "text.1FAD3114411DFA62=省两成",
+        "text.AF453B1F19511940=省两成",
+        "text.E010457208116C1B=测试",
+        "text.B4815D7E1A0EFC45=房间",
+        "text.E0A43C8BBACCD06D=等级",
+        "text.DB8BBC069EA0F067=省两成 %s",
+        "text.7AE12002B3107990=收费",
         "name.test.literal=足够了",
         "name.test.wrong=数量：%s",
         "name.test.extra=额外",
@@ -55,6 +69,13 @@ int main() {
     check(i18n::tr("Label: %s") == "Label: %s", "missing string argument");
     check(i18n::name("test", "partial", "%d of %d") == "%d of %d", "one of two counts missing");
     check(i18n::name("test", "percent", "Save 20% off") == "省两成", "percent followed by a space");
+    check(i18n::tr("Save 20%off") == "省两成", "compact percentage");
+    check(i18n::tr("Save 20%off on %d items") == "Save 20%off on %d items", "real count after compact percentage");
+    check(i18n::tr("%sfoo") == "%sfoo", "conversion next to a word");
+    check(i18n::tr("Room 2%d") == "Room 2%d", "conversion after a digit");
+    check(i18n::tr("Level 3%lld") == "Level 3%lld", "length modifier after a digit");
+    check(i18n::tr("Save 20%off today") == "Save 20%off today", "extra translated conversion");
+    check(i18n::tr("Charge 10%%") == "Charge 10%%", "escaped percent");
     check(i18n::tr("Body Shape: %s") == "体型：%s", "matching format");
     check(i18n::name("test", "literal", "100% is enough") == "足够了", "percent in prose");
     check(i18n::name("test", "wrong", "Count: %d") == "Count: %d", "different conversion");
