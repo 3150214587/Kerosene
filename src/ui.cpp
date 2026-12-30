@@ -13,6 +13,7 @@
 // they are (RowRef, each page's chain of links) for Favorites and Search All; / and = as the menu's keys.
 #include "kerosene.h"
 #include "tap_rescue.h"
+#include "menu_press.h"
 #include "window_chain.h"
 #include "dpad_axis.h"
 #include "menu_stack.h"
@@ -3578,6 +3579,7 @@ void textInputFrame(double now) {
 std::atomic<int> g_guardMode{0};     // 0 off, 1 typing: keep the keys, 2 typing ended: only the releases of kept keys
 std::atomic<bool> g_guardAte[256];   // keys whose press message was kept (their release and repeats are kept too)
 std::atomic<bool> g_guardAteRaw[256];  // the same for keyboard raw input (a window may get only that)
+menupress::Keeper g_menuPresses;       // 0.15.5 (#574): the open menu's presses in a native build, whatever the mode
 struct GuardFwd {
     volatile uint64_t fn;     // guardProc, or 0
     uint64_t orig;            // the procedure it was put in front of
@@ -3604,6 +3606,7 @@ LRESULT CALLBACK guardProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         break;
     case WM_KILLFOCUS:
         forgetWindowKeys();
+        g_menuPresses.clear();
         break;
     case WM_INPUT:
         if (!g_legacyKeys.load(std::memory_order_relaxed)) {  // a window with raw input only (no WM_KEYDOWN)
@@ -3626,9 +3629,10 @@ LRESULT CALLBACK guardProc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (m == WM_SYSKEYDOWN && wp == VK_F4) break;  // Alt+F4 still closes the game
         if (mode == 1) { g_guardAte[vk] = true; return 0; }
         if (mode == 2 && g_guardAte[vk].load()) return 0;  // a kept key's auto-repeat
+        if (g_menuPresses.keyDown(vk, (lp & (1 << 30)) != 0, (lp & (1 << 29)) != 0, pads::pressWanted(vk))) return 0;
         break;
     case WM_KEYUP: case WM_SYSKEYUP:
-        if (g_guardAte[vk].exchange(false)) return 0;
+        const bool typed = g_guardAte[vk].exchange(false), menu = g_menuPresses.keyUp(vk);  // a key can be both
         break;
     case WM_CHAR: case WM_SYSCHAR: case WM_DEADCHAR: case WM_SYSDEADCHAR: case WM_UNICHAR:
         if (mode != 0) return 0;
@@ -3732,8 +3736,8 @@ void typingGuard(bool typing) {
     // 0.14.2 (#335): on the game's window from the start (not only once a text box was used), so its key messages give
     // the menu the taps ViceHook's once-a-frame read missed; once a second while the game is in front.
     static DWORD s_attachAt = 0;
-    // 0.15.0 (#385): not with tap_rescue=0, which is as before 0.14.2.
-    if (!typing && tapRescueOn() && GetTickCount() - s_attachAt >= 1000) {
+    // 0.15.0 (#385): not with tap_rescue=0, which is as before 0.14.2, but where the menu's presses are kept (#574).
+    if (!typing && (tapRescueOn() || pads::keepsPresses()) && GetTickCount() - s_attachAt >= 1000) {
         s_attachAt = GetTickCount();
         guardAttach(keyWindow());
     }

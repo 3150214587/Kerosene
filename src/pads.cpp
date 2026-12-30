@@ -2786,6 +2786,24 @@ void tick() {
     driveAssist();
 }
 
+// A native build: the game is the process's own program, not an image a layer mapped. Not with VISE, whose plugins hear
+// their keys from the same window messages: the menu would lose them (found by DarthPotato on Anachronic, #558). ViceHook
+// asks Windows.
+bool keepsPresses() {
+    if (!g_pressesEnabled || !getGameBase() || getGameBase() != static_cast<void*>(GetModuleHandleW(nullptr))) return false;
+    static const bool vise = GetModuleHandleW(L"vise_core.dll") != nullptr;
+    static bool said = false;
+    if (!said) {
+        said = true;
+        util::log(vise ? "keyboard: a native build with VISE: the menu's key presses can also reach the game"
+                       : "keyboard: a native build, which also hears of keys from its window: the open menu's presses are kept from that "
+                         "too (settings.ini menu_key_messages=0: not)");
+    }
+    return !vise;
+}
+bool pressWanted(int vk) {
+    return vk > 0 && vk < 256 && GetTickCount64() < g_pressUntil.load() && (g_pressBits[vk >> 3].load() >> (vk & 7) & 1) != 0;
+}
 void block(uint32_t what) {
     if (!enabled()) what &= ~uint32_t(VH_BLOCK_PAD_NAV);  // settings.ini pad_input=0: neither ViceHook's block nor ours
     uint32_t vh = what & VH_BLOCK_PAD_NAV;

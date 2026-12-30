@@ -173,6 +173,11 @@ void block(uint32_t what);
 // call). Only where the layer has a keyboard filter (the one kBlockMenuKeys uses): false where it hasn't, and nothing
 // is kept.
 bool blockKey(int vk);
+// 0.15.5 (#574): a native build also shows the game the key presses its window hears of, so the open menu's are kept from
+// the window as well (ui.cpp's guardProc, menu_press.h). keepsPresses: in this layer (script thread). pressWanted: this
+// key's, now (any thread; lapses 0.4 s after the last frame that asked).
+bool keepsPresses();
+bool pressWanted(int vk);
 void tick();            // script thread, every frame: the reader's log lines, the GameInput filter
 void shutdown();        // DllMain detach
 }  // namespace pads
