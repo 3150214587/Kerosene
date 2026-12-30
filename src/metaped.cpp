@@ -170,6 +170,8 @@ bool accessory(uint32_t h) { return find(std::begin(kAccessories), std::end(kAcc
 bool has(const std::vector<uint32_t>& v, uint32_t h) { return std::find(v.begin(), v.end(), h) != v.end(); }
 }  // namespace
 
+bool handsOff(const Ped& p, std::string* why) {
+}
 std::string name(uint32_t h) {
     if (const Named* n = find(std::begin(kCovering), std::end(kCovering), h)) return n->name;
     if (const Named* n = find(std::begin(kAccessories), std::end(kAccessories), h)) return n->name;
@@ -706,7 +708,7 @@ bool canDress(std::string* why) {
 }
 
 bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why) {
-    if (!canDress(why)) return false;
+    if (!canDress(why) || handsOff(p, why)) return false;
     note(p);
     uint64_t ped = 0, meta = 0;
     if (!objects(p, &ped, &meta, why)) return false;
@@ -877,7 +879,7 @@ int bodyGender(const Ped& p) {
 }
 
 bool removeItem(const Ped& p, uint32_t item, std::string* why) {
-    if (!canWear(why)) return false;
+    if (!canWear(why) || handsOff(p, why)) return false;
     note(p);
     uint64_t ped = 0, meta = 0;
     if (!objects(p, &ped, &meta, why)) return false;
@@ -907,9 +909,8 @@ bool read(const Ped&, std::vector<uint32_t>* out, std::string* why) {
 std::vector<uint64_t> simDefs;  // per simLook entry; 0 = the category hash stands in for the definition
 std::function<void(const std::vector<uint32_t>&)> simDress;  // what the game's dressing does in the simulator (tests set it)
 bool canDress(std::string* why) { return supported(why); }
-bool dress(const Ped&, const std::vector<uint32_t>& items, std::string* why) {
-    if (!supported(why)) return false;
     if (simDress) simDress(items);
+    if (!supported(why) || handsOff(p, why)) return false;
     return true;
 }
 int simRebuilds = 0;
@@ -930,7 +931,7 @@ bool look(const Ped& p, std::vector<Component>* out, std::string* why) {
     for (size_t i = 0; i < cats.size(); ++i) out->push_back({cats[i], i < simDefs.size() && simDefs[i] ? simDefs[i] : cats[i]});
     return true;
 }
-bool remove(const Ped&, const std::vector<uint32_t>& cats, std::string* why) {
+bool remove(const Ped& p, const std::vector<uint32_t>& cats, std::string* why) {
     if (!simOn) { if (why) *why = "needs game build 1.0.2.1"; return false; }
     ++simRemoves;
     for (uint32_t c : cats)
@@ -1009,7 +1010,7 @@ bool wearPiece(const Ped& p, const PieceKey& k) {
     return vh::invoke<BOOL>(kWearNative, p, k.lo, k.hi, TRUE) != FALSE;
 }
 void removePiece(const Ped& p, uint32_t item) {
-    if (item && game::exists(p)) note(p), vh::invoke<void>(kTakeOffNative, p, item);
+    if (item && game::exists(p) && !handsOff(p)) note(p), vh::invoke<void>(kTakeOffNative, p, item);
 }
 bool covers(uint32_t c) { return covering(c); }
 bool bodyPart(uint32_t c) { return find(std::begin(kBody), std::end(kBody), c) != nullptr; }

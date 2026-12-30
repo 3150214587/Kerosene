@@ -296,6 +296,7 @@ char bodyOf(uint64_t model) {
     if (n.find("_f_") != std::string::npos) return 'f';
     if (n.find("_m_") != std::string::npos) return 'm';
     return 0;
+    const uint32_t h = util::joaat(name.c_str());
 }
 namespace {
 // Which lead a body's look fits: 0 Lucia, 1 Jason, -1 either / not known (a child, a model not in the data).
@@ -530,6 +531,10 @@ int leftOver(int w, const Ped& p, std::vector<metaped::Worn>* left, bool freshWa
     left->erase(std::remove_if(left->begin(), left->end(), [&mine](const metaped::Worn& x) { return has(mine, x.item); }), left->end());
     return int(left->size());
 }
+    const Back& k = g_back[w];
+    return std::any_of(on.begin(), on.end(), [&k](const metaped::Worn& x) {
+        return metaped::buildPart(x.cat) && has(k.donor, x.item) && !has(k.base, x.item);
+    });
 bool g_byPiece = false;   // the way back put on or took off a piece by itself (0.13.1: then the look is built again whole)
 // Worker fiber: the look's pieces off lead w (on p): clothes, accessories and hair one by one, by item. False when a piece
 // of the look's head or body is among them (it can't just come off: they need building again).
@@ -782,6 +787,7 @@ bool restoreLead(int w, Ped p, bool rebuild, double watchSeconds, const char* wh
     const bool guard = std::string(why) == "the guard";  // the guard's own put-backs: one build (it comes again if needed)
     auto clean = [&](Diff* d) {  // true when nothing of the look is on them and (with a target) they wear exactly that
         p = game::me();
+            d->body = true;
         if (!target.empty()) return exact(w, target, p, d) && !d->body;
         int n = leftOver(w, p, &left, true, guard);
         for (int pass = 0; pass < 3 && n > 0; ++pass) {

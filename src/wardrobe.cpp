@@ -758,7 +758,7 @@ void wearOutfit(const std::string& list, const std::string& what, int press, boo
         }
     }
     const bool overLook = haveWas && wearlook::active() && !hasLook && list.rfind("look:", 0) != 0 && list.find(",look:") == std::string::npos;
-    if (wearlook::active() && !hasLook && !overLook) wearlook::takeOff(nullptr, true);
+    if (wearlook::active() && !overLook && (!hasLook || metaped::handsOff(wasPed))) wearlook::takeOff(nullptr, true);
     if (!reload()) return util::notify("Wardrobe unavailable: %s", i18n::tr(g_cWhy).c_str());
     int n = 0, lookIdx = -1;  // lookIdx (#40): the Character Look the outfit was saved in
     std::vector<uint32_t> want, live, wentOn, cameOff;
@@ -3939,7 +3939,7 @@ bool lookOnPed(const Ped p, const std::string who, const int index, const bool q
 }
 
 // The menu side: the ped is looked up when a row is used (it can have gone or changed since the page was drawn).
-bool liveReady(Ped* p, std::string* who) {
+bool liveReady(Ped* p, std::string* who, bool change = true) {
     *p = liveTarget();
     if (!alive(*p)) {
         util::notify(i18n::tr(g_liveMode == Live::Npc ? "No ped to dress: select one first" : "No character to dress").c_str());
@@ -4073,7 +4073,7 @@ void wearSlot(int slot) {
     const std::string what = util::fmt(i18n::tr("outfit %d").c_str(), slot);
     Ped q;
     std::string who;
-    if (!liveReady(&q, &who)) return;
+    if (!liveReady(&q, &who, false)) return;  // another model's outfit makes a new ped; its own model's: dressPedIn asks
     if (g_liveMode == Live::Self) keepOff("you changed into an outfit");
     else stateOf(q).keep = g_liveKeep = false;
     const Outfit o = s.o;
@@ -4288,7 +4288,7 @@ void liveRows(ui::Menu& m) {
                  [] {
                      Ped q;
                      std::string who;
-                     if (!liveReady(&q, &who)) return;
+                     if (!liveReady(&q, &who, false)) return;  // only read
                      const Ped me = game::me();
                      if (storyPedNow(me)) return util::notify(i18n::tr("Jason and Lucia dress from their wardrobe: become a model in Model Changer first").c_str());
                      const Outfit o = capture(q, game::modelOf(me) == game::modelOf(q));

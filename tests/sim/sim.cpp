@@ -5712,6 +5712,21 @@ static int shoelessRun() {
         look.push_back(joaat(cat));
     CHECK(flip("Always Shoeless") && on() && look == rest && metaped::simRemoves == 1,
           "only footwear removed, including alt and proxy categories");
+    {   // 0.15.5 (#494): you as a child: no footwear comes off, whether the switch was on before or is pressed now
+        look.push_back(joaat("shoes"));
+        W[PLAYER].model = mkey("cs_tomas_kid");
+        size_t n = g_notes.size();
+        frames(60);
+        const bool offBySelf = !on() && look.back() == joaat("shoes") && g_notes.size() > n && g_notes.back().find(no) != std::string::npos;
+        n = g_notes.size();
+        const bool refused = flip("Always Shoeless") && !on() && look.back() == joaat("shoes") && g_notes.size() > n && g_notes.back().find(no) != std::string::npos;
+        CHECK(offBySelf && refused && metaped::simRemoves == removes, "as a child: Always Shoeless takes nothing off, goes off and says why");
+        W[PLAYER].model = PLAYER_KEY;
+        look = rest;
+        look.push_back(joaat("shoes"));
+        metaped::simRemoves = 0;
+        CHECK(flip("Always Shoeless") && on() && look == rest && metaped::simRemoves == 1, "and as an adult again it does");
+    }
     frames(120);
     CHECK(metaped::simRemoves == 1 && !metaped::simRebuilds, "no repeated writes or dressing while barefoot");
     look.push_back(joaat("boots"));
@@ -7638,6 +7653,58 @@ int main() {
                 m = g_notes.size();
                 pick(realCal, "Cal", 0);
                 CHECK(g_playerPed == 0x8888 && wearlook::model() == realCal, "and back to Jason for Cal");
+                {   // 0.15.5 (#494): a child's look on Jason stays as the game makes it: no piece comes off it or goes on over it,
+                    // a change kept in wear_look.ini isn't done again, and Revert still gives him his own look back
+                    const uint64_t kid = mkey("cs_tomas_kid"), kidHead = 0x4EAD0C1Du;
+                    const uint32_t kidShirt = 0x0C4A1701u;
+                    auto wait = [&] { for (int i = 0; i < 1500 && (jobs::busy() || i < 5); ++i) frame(); frames(30); };
+                    const auto dressWas = looks::simDress; const auto lookWas = metaped::simLookOf; const auto respawnWas = g_simOnRespawn;
+                    looks::simDress = [&](const Ped& who, int i) {  // its look: its own head and shirt
+                        dressWas(who, i);
+                        if (who.a != 0x8888 && who.a != g_playerPed) return;
+                        if (looks::simLastDonor == kid) setHead(kidHead);
+                        setPiece("shirts", kidShirt, looks::simLastDonor == kid);
+                    };
+                    metaped::simLookOf = [&](const Ped& p, std::vector<metaped::Component>* out) {  // and on the hidden ped it's read from
+                        if (p.a == 0x8888 || p.a == g_playerPed || !alive(p.a) || W[p.a].model != kid) return lookWas && lookWas(p, out);
+                        out->push_back({joaat("heads"), kidHead}); out->push_back({joaat("shirts"), kidShirt});
+                        return true;
+                    };
+                    g_pedOk.insert(kid); looks::simLooks[kid] = 1;
+                    pick(kid, "Tomas", 0);
+                    const std::vector<uint64_t> asMade = metaped::simDefs;
+                    CHECK(g_playerPed == 0x8888 && wearlook::model() == kid && headIs(kidHead) && onNow(kidShirt), "Jason in a child's look");
+                    m = g_notes.size(); wardrobe::testStoryLiveOff(kidShirt); wait();
+                    m = g_notes.size(); wardrobe::testWear(tee2); wait();
+                    m = g_notes.size(); wardrobe::testTakeAll(); wait();
+                    const int builds = metaped::simRebuilds;
+                    m = g_notes.size(); wardrobe::testClothesOnly(true); wardrobe::testApplyStoryList(hex8(tee2)); wait(); wardrobe::testClothesOnly(false);
+                          "Clothes Only: a saved outfit's clothes don't go on over it");
+                    // the game puts his own look back and Keep It On is off: he's himself, though the look is still switched on
+                    *wearlook::keep() = false;
+                    setHead(ownHead); setPiece("shirts", kidShirt, false);
+                    m = g_notes.size(); wardrobe::testWear(over); wait();
+                    *wearlook::keep() = true; frames(60 * 8); wait();
+                    CHECK(headIs(kidHead) && onNow(kidShirt) && !onNow(over), "Keep It On on: the look goes back on as the game makes it");
+                    {
+                        std::string ini;
+                        for (auto& l : util::readLines(util::dataDir() + L"wear_look.ini")) ini += (l.rfind("jason_off=", 0) == 0 ? "jason_off=" + hex8(kidShirt) : l) + "\n";
+                        FILE* f = fopen((g_root + "mods/Kerosene/wear_look.ini").c_str(), "w"); fputs(ini.c_str(), f); fclose(f);
+                    }
+                    setPiece("shirts", kidShirt, false);
+                    wearlook::testReset(); setHead(ownHead); frames(60 * 8); wait();
+                    CHECK(wearlook::model() == kid && onNow(kidShirt), "a piece taken off it with an older version: back on with the look");
+                    g_simOnRespawn = [&] { setHead(kidHead); };
+                    m = g_notes.size(); wearlook::revert(); wait();
+                    const bool stuck = wearlook::model() == 0 && headIs(kidHead) && onNow(kidShirt) && notedSince("keeps dressing Jason in that look", m);
+                    m = g_notes.size(); wardrobe::testTakeAll(); wait();
+                    g_simOnRespawn = respawnWas;
+                    pick(kid, "Tomas", 0);
+                    m = g_notes.size(); wearlook::revert(); wait(); frames(60 * 6);
+                    CHECK(wearlook::model() == 0 && headIs(ownHead) && notedSince("looks like themselves again", m), "Revert to Yourself: his own look again");
+                    m = g_notes.size(); wardrobe::testWear(over); wait();
+                    looks::simDress = dressWas; metaped::simLookOf = lookWas;
+                }
                 // 0.12.0: the way back from a Match Body swap. Revert to Yourself takes the look off and swaps back; Restore
                 // Original Character (the row's code) too; Swap Character swaps by hand and is never undone by Restore.
                 {
