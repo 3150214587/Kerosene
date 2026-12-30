@@ -87,6 +87,16 @@ int dbFreeOn() {
     int n = 0;
     n += zeroTable(*reinterpret_cast<const uint64_t*>(db + 0x30), *reinterpret_cast<const uint16_t*>(db + 0x38));
     n += zeroTable(*reinterpret_cast<const uint64_t*>(db + 0x48), *reinterpret_cast<const uint16_t*>(db + 0x50));
+    return n;
+}
+bool putBack(const Saved& s) {
+    __try {
+        if (*s.at == 0) *s.at = s.was;
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 }  // namespace
 void free(bool bothCash) {
     g_bothCash = bothCash;
@@ -95,10 +105,17 @@ void free(bool bothCash) {
 void restore() {
     if (!g_savedCount) return;
     const int n = g_savedCount;
+    int lost = 0;
+    for (int i = 0; i < n; ++i) lost += putBack(g_saved[i]) ? 0 : 1;  // (one that can't be written doesn't keep the rest at 0)
+    g_savedCount = 0;
+    util::log("Here: free: %d prices back%s", n - lost, lost ? util::fmt(", %d gone with their table", lost).c_str() : "");
+}
+bool on() { return g_savedCount > 0; }
 }  // namespace herePrices
 #else
 namespace herePrices {
 void free(bool) {}
 void restore() {}
+bool on() { return false; }
 }  // namespace herePrices
 #endif

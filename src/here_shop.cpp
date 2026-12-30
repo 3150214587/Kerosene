@@ -6,6 +6,7 @@
 
 #if defined(_WIN32) && defined(_MSC_VER)
 #include "barber/sync_hook.h"
+#include <array>
 #include <cstring>
 
 namespace nativeWardrobe {
@@ -20,6 +21,9 @@ namespace {
 void say(const char* what) { util::notify("%s: %s", i18n::tr(shopName()).c_str(), i18n::tr(what).c_str()); }
 uint64_t playerEntity(uintptr_t image) {
     const Ped me = game::me();
+    constexpr uint8_t kFirst[16] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x56, 0x71, 0x0E, 0x00, 0x48, 0x85, 0xC0, 0x74, 0x1E, 0x48};
+    using Bytes = std::array<uint8_t, 16>;
+    if (const Bytes now = read<Bytes>(image + 0x350170); memcmp(now.data(), kFirst, sizeof kFirst) != 0) return 0;  // then you're put back at the end instead
     using Resolve = uint64_t (*)(const void*);  // the game's fwGuid -> fwEntity* (1.0.2.1)
     return reinterpret_cast<Resolve>(image + 0x350170)(&me);
 }
@@ -46,6 +50,23 @@ void goodsOff() {  // what holds only while a menu is open
     herePrices::restore();
 }
 void hereUnload() {  // Kerosene unloaded (Insert) with a menu open: the menu goes on, the next copy takes it over
+    clipsOff();
+    camOff();
+    looksUnload();
+    // Not left to DllMain: ViceHook can keep an old copy in memory without telling it, and these would stay as they are for good.
+    barberSync::remove();
+    herePrices::restore();
+    nhook::shutdown();
+}
+// You aren't the one the menu serves any more: the other lead, dead, or in a mission.
+const char* notYours() {
+    const Ped me = game::me();
+    return game::lead() != (g_here.jason ? 1 : 0)            ? "you're someone else now"
+           : !game::exists(me) || ENTITY::IS_ENTITY_DEAD(me) ? "you're down"
+           : STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()       ? "a character switch"
+           : weatherfix::missionOn()                         ? "a mission started"
+                                                             : nullptr;
+}
 }  // namespace
 
 // End a session that never got ready: it stays at flags 4 and blocks every later start. With the session's real end (89FC5C, as the early end):
@@ -64,7 +85,11 @@ void clothesLeft(double now) {
     if (s_step == 0) {
         s_step = wardrobe::shopLeft(&s_ctl) ? 1 : 2;
         if (s_step == 1) util::log("%s", "Tattoo Anywhere: a reload came before your clothes were back");
+        return;
+    }
+    if (s_step == 2 && !wardrobe::shopOwed(now)) return;  // nearly always: looking for the story's script asks Windows over a hundred times
     if (menuOpen() || !currentStoryScript().shared) return;
+    if (s_step == 1 && s_ctl && sessionLives(uintptr_t(s_ctl))) return;
     if (jobs::post("Tattoo Anywhere", [] { wardrobe::shopDressed(); })) s_step = 2;
 }
 
@@ -130,6 +155,25 @@ void hereSteps(double now, uint32_t flags) {
     // still set (it crashed with 2F, never with 2D). Our camera stays on until the session is over, else the shop's shows.
     if (!g_here.ended && (flags & kLeaving) != 0 && (flags & 2) == 0) {
         g_here.ended = jobs::post("Here", [] { if (const auto s = hereSession()) util::log("Here: early end %s", callShared(0x89FC5C, {s}) ? "run" : "FAILED"); });
+    }
+}
+// The game took you away with the menu still open. Its own session is left to the game, only what is ours goes: the camera, the poses, the
+// prices, and your clothes come back as soon as they're yours to change (wardrobe::shopDressed).
+void hereLost(const char* why) {
+    util::log("%s: %s: the menu is the game's now", shopName(), why);
+    barberSync::disarm();  // the game may be about to move you
+    camOff();
+    g_camUntil = 0;
+    if (const Ped me = game::me(); g_meShown && game::exists(me)) ENTITY::SET_ENTITY_VISIBLE(me, TRUE);
+    g_meShown = false;
+    goodsOff();
+    if (hereTattoo()) tattooOff();
+    nailPoseOff();
+    clipsOff();
+    g_here.ctl = 0;
+    g_again = 0;
+    hereNoteWrite();
+}
 void hereOver(double now) {  // the session is gone: everything as before it
     camGoes(now);
     g_camUntil = now + 15.0;
@@ -177,7 +221,26 @@ void hereTick(double now) {  // every frame (wardrobe::tick)
     looksTick(g_here.ctl && hereTattoo());
     lockTick();
     openTick(now);
+    if (!g_here.ctl) {
+        if (herePrices::on() && !modShopOpen() && !jobs::busy()) herePrices::restore();  // whatever ended the menu
+        return;
+    }
     if (g_here.since < 0) g_here.since = now;
+    static double s_takenAt = 0;  // for a moment only it can be a glitch
+    const char* const taken = notYours();
+    if (!taken) s_takenAt = 0;
+    else if (s_takenAt == 0) s_takenAt = now;
+    if (taken && now - s_takenAt > 0.5) {
+        s_takenAt = 0;
+        return hereLost(taken);
+    }
+    // Another save was loaded: the controller went with its story
+    static double s_type = 0;
+    if (now - s_type > 0.5) {
+        s_type = now;
+        const auto shared = currentStoryScript().shared;
+        if (shared && !isOfType(g_here.ctl, typeRecord(shared, kBarberIndex, kBarberHash))) return hereLost("the story was loaded anew");
+    }
     // Ended before it was ready, the session stays on the controller: the camera stood still and every later start found a menu open
     static double s_dead = 0;
     // (it may even stay alive when the call to end it failed: given up after 5 s, else you'd stay in underwear and the prices at 0)
@@ -210,6 +273,10 @@ void hereTick(double now) {  // every frame (wardrobe::tick)
     }
     g_here.seen = true;
     hereSteps(now, flags);
+}
+
+bool hereBusy() { return g_here.ctl || g_again > 0; }
+Ped menuCopy() { return g_here.ctl && !(g_double == Ped{}) && !(g_double == game::me()) && ENTITY::DOES_ENTITY_EXIST(g_double) ? g_double : Ped{}; }
 bool menuOpen() { return g_here.ctl || g_again > 0 || modShopOpen() || wardrobeShown(); }
 void hereCamEnd() {
     if (g_camUntil <= 0) return;
@@ -233,6 +300,7 @@ void hereStart() {
     if (!game::exists(me) || game::exists(game::vehicle())) return say("on foot, please");
     if (lead != 0 && lead != 1) return say("as Jason or Lucia, please");
     if (jason && hereNails()) return say("the nail salon only serves Lucia");  // the game has no manicure for Jason
+    if (!npcClothes::alone()) return say("one moment, Kerosene was just reloaded. Try again in a few seconds");  // its hooks are still in
     const auto script = currentStoryScript();
     if (!script.shared) return say("the story isn't ready");
     if (ENTITY::IS_ENTITY_DEAD(me)) return;
@@ -256,6 +324,10 @@ void hereStart() {
         return say("the game keeps its shops closed right now (a mission or a scene). Try again after it");
     }
     g_lockSince = 0;
+    if (weatherfix::missionNow() == 1) return say("not in a mission or activity");
+    if (hereTattoo() && !looksReady()) return say("another mod has changed the same part of the game. Not opened: a tattoo over another one could break your look");
+    failsafe::shopOpens();
+    if (!failsafe::shopWhole()) return say("your character has no head or body. First: Model Changer > Restore Character");
     if (++g_try > 1) TASK::CLEAR_PED_TASKS_IMMEDIATELY(me, FALSE, FALSE);  // whatever kept the first one from opening
     say("opening the menu ...");
     hereCamEnd();
@@ -266,8 +338,11 @@ void hereStart() {
     const uint32_t store = hereTattoo() ? (jason ? kTattooJason : kTattooLucia) : hereNails() ? 0x817A7937u : jason ? 0x50D3744Eu : 0x1546FB62u;
     if (const int n = wardrobe::stockStore(store, jason)) util::log("%s: %d styles of passers-by on the shelves", shopName(), n);
     if (hereTattoo()) {
+        std::vector<metaped::Worn> before;
+        metaped::worn(me, &before);
         if (!wardrobe::shopUnderwear()) util::log("%s", "Tattoo Anywhere: stays dressed");
         wardrobe::shopHairUp(&hairUpFor, &hairTied);
+        tattooMarks(me, before);
         if (!g_parlour.on(script.shared)) return wardrobe::shopDressed(), say("this game build isn't supported");
     }
     if (!barberSync::install(image)) util::log("%s", "Here: the exit hook could not be placed (you'll be put back instead)");

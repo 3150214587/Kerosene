@@ -7,6 +7,7 @@
 // shows the game's own functions that resolve the car, find its mod component and read a slot. Calling those
 // (read only) says which case it is. Same build only (PE timestamp 1794606036), every call under SEH, nothing
 // written, and nothing runs unless the lab file asks. (0.15.5, #492: only the read does nothing without the component.
+// The fit, the remove and the preset fault: vpresets::unmoddable.)
 #include "kerosene.h"
 
 #include <algorithm>
@@ -144,14 +145,9 @@ bool guardedPartGet(uint32_t ecs, uint32_t slot, uint32_t* out) {
         return false;
     }
 }
-}  // namespace
-
-// Surface Grip needs the current vehicle ID every tick. A full parts inspection
-// also queries the containing memory region and resolves both mod components.
-// Resolve anew, guard the single read and never retain the vehicle pointer.
-uint32_t vehicleEcs(const Entity& veh) {
-    if (!check()) return 0;
-    const uint64_t vehicle = guardedResolve(kVehicleResolveRva, veh.a, veh.b);
+// The vehicle's ID, read directly: the game gave the pointer a moment ago, and a fault gives 0. Never peek here (0.15.5): its
+// VirtualQuery took 3 ms a call in game, every frame in a car with the menu open or Drivetrain & Sound on.
+uint32_t guardedEcs(uint64_t vehicle) {
     if (!pointerLike(vehicle) || (vehicle & 3)) return 0;
     __try {
         uint32_t ecs = 0;
@@ -161,15 +157,20 @@ uint32_t vehicleEcs(const Entity& veh) {
         return 0;
     }
 }
+}  // namespace
+
+// Surface Grip needs the current vehicle ID every tick, and no mod components.
+// Resolve anew and never retain the vehicle pointer.
+uint32_t vehicleEcs(const Entity& veh) {
+    return check() ? guardedEcs(guardedResolve(kVehicleResolveRva, veh.a, veh.b)) : 0;
+}
 
 bool inspect(const Entity& veh, Info* out) {
     *out = Info{};
     if (!check()) return false;
     out->entity = guardedResolve(kEntityResolveRva, veh.a, veh.b);
     out->vehicle = guardedResolve(kVehicleResolveRva, veh.a, veh.b);
-    const uint64_t at = out->vehicle ? out->vehicle : out->entity;
-    uint32_t ecs = 0;
-    if (at && peek(at + 0x9C, &ecs, 4)) out->ecs = ecs;
+    out->ecs = guardedEcs(out->vehicle ? out->vehicle : out->entity);
     if (out->ecs) {
         out->comp = guardedComp(kModCompRva, out->ecs);
         out->compC1E = guardedComp(kModCompC1ERva, out->ecs);
@@ -284,6 +285,7 @@ static bool gameAddPart(const Info& info, uint64_t def, uint8_t takeApart) {
         util::log("vmods: the game's add-part routine faulted: switched off for this session");
         return false;
     }
+}
 bool addPart(const Info& info, uint64_t def) { return gameAddPart(info, def, 1); }
 bool addAlone(const Info& info, uint64_t def) { return gameAddPart(info, def, 0); }
 
@@ -373,6 +375,7 @@ bool itemData(uint64_t def, uint32_t hash, std::vector<uint32_t>* parts, Related
     if (!guardedItem(def, hash, &r)) return false;
     parts->assign(r.part, r.part + r.parts);
     for (int i = 0; i < r.related; ++i) related->push_back({r.kind[i], r.to[i]});
+    return true;
 }
 
 // The parts a car accepts (issue #128 by fraustiz; where the method came from: release/THIRD-PARTY.txt):
@@ -473,6 +476,7 @@ int guardedCatalog(CatalogItem* out, int cap, uint32_t* total) {
     }
 }
 }  // namespace
+
 uint64_t catalogAt() {
     if (!check()) return 0;
     uint64_t at = 0;
@@ -483,7 +487,10 @@ uint64_t catalogAt() {
             const uint32_t count = *reinterpret_cast<const uint32_t*>(cat + 0x14);
             at = db ^ (cat << 1) ^ (uint64_t(count) << 40);
         }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        at = 0;
     }
+    return at;
 }
 
 bool catalog(std::vector<CatalogItem>* out) {

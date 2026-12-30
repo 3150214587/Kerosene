@@ -20,6 +20,8 @@ namespace {
 constexpr uint32_t kReleaseRva = 0x3E8EE50u;   // _RELEASE_OUTFIT_COLLECTION(collection)
 constexpr uint32_t kToRecordRva = 0x3E83650u;  // _COPY_OUTFIT_COLLECTION_TO_PERSCHAR_OUTFIT(character, collection, which)
 constexpr uint64_t kReleaseNative = 0x8D7FC24751107432ull;
+constexpr uint64_t kOpenMs = 1500, kKeepMs = 6000;  // and at least kOpenFrames: a long hitch is one frame. The second step used its copy 0.6 s after the first one's end
+constexpr uint32_t kOpenFrames = 60;
 constexpr size_t kMost = 72;                        // kept at once: about three replacements
 // The game has 192 places for collections (about 70 taken in the open world, a menu's tiles about 14 more) and hands out none when they're full.
 constexpr uint32_t kPlacesRva = 0x78A34D4u, kFirstRva = 0x78A34D8u;  // how many, and the first of them (0x80 each: +7A taken, +7E still going)
@@ -32,6 +34,8 @@ void (*g_toRecord)(void*) = nullptr;
 std::mutex g_lock;  // the game's scripts run on several threads
 std::vector<Kept> g_kept;
 std::atomic<uint64_t> g_until{0};
+std::atomic<uint32_t> g_frame{0}, g_frameUntil{0};
+bool between(uint64_t now) { return now < g_until || int32_t(g_frameUntil - g_frame) > 0; }  // the two steps of a replacement
 std::atomic<int> g_early{0};  // the oldest ones released before their time since the last line
 bool g_on = false;
 thread_local bool t_ours = false;  // a kept copy that goes now: through the hook too, but not kept again
@@ -56,9 +60,12 @@ void letGo(const Call& like, int handle) {
 void toRecordStub(void* c) {
     g_toRecord(c);
     g_until = GetTickCount64() + kOpenMs;
+    g_frameUntil = g_frame + kOpenFrames;
+}
 void releaseStub(void* c) {
     const auto* call = static_cast<const Call*>(c);
     const uint64_t now = GetTickCount64();
+    if (!t_ours && between(now) && call && call->args && call->count == 1) {
         const int handle = int(uint32_t(call->args[0]));
         std::vector<int> early;
         std::unique_lock<std::mutex> l(g_lock);
@@ -82,12 +89,46 @@ void releaseStub(void* c) {
 void unhook() {
     nhook::detach(kReleaseRva);
     nhook::detach(kToRecordRva);
+}
+void releaseAll(const std::vector<int>& handles) {
+    t_ours = true;
+    for (const int h : handles) vh::invoke<void>(kReleaseNative, h);
+    t_ours = false;
+}
 }  // namespace
+bool looksBetween() { return g_on && between(GetTickCount64()); }
+bool looksReady() {
+    if (!g_on) g_on = nhook::attach(kReleaseRva, releaseStub, &g_release) && nhook::attach(kToRecordRva, toRecordStub, &g_toRecord);
+    if (!g_on) unhook();
+    return g_on;
+}
+void looksUnload() {  // the game has 192 places for them all: none stays taken for a copy of Kerosene that's gone
+    if (!g_on) return;
+    std::vector<int> all;
+    {
+        std::lock_guard<std::mutex> l(g_lock);
+        for (const Kept& k : g_kept) all.push_back(k.handle);
+        g_kept.clear();
+        g_until = 0;
+        g_frameUntil = g_frame.load();
+    }
+    releaseAll(all);
+    unhook();
+    g_on = false;
+}
+
 // Every frame: `session` while Tattoo Anywhere runs. The hooks stay until the last kept copy is released.
 void looksTick(bool session) {
+    if (session && !g_on && !looksReady()) {  // (a menu a reload left open: hereStart opens none without)
         static bool s_said = false;
+        if (!s_said) {
             s_said = true;
+            util::log("%s", "Tattoo Anywhere: the copies of your look can't be kept now: don't put a tattoo over another one");
+            util::notify("%s", i18n::tr("Tattoo Anywhere: don't put a tattoo over another one now. Close the menu and open it again first").c_str());
+        }
+    }
     if (!g_on) return;
+    ++g_frame;
     const uint64_t now = GetTickCount64();
     std::vector<int> due;
     bool empty;
@@ -102,7 +143,11 @@ void looksTick(bool session) {
         if (const int early = g_early.exchange(0)) util::log("Tattoo Anywhere: %d copies of your look released early: several tattoos in a row", early);
     if (!due.empty()) {
         // (g_until stays: the next purchase may be between its two steps right now)
+        releaseAll(due);
         util::log("Tattoo Anywhere: %zu copies of your look released", due.size());
+    }
+    if (!session && empty && !between(now)) {
+        unhook();
         g_on = false;
     }
 }

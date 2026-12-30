@@ -89,6 +89,7 @@ int64_t readSlot(const Vehicle& v, uint32_t slot) {
 bool fit(const Vehicle& v, uint32_t item) {
     if (vpresets::unmoddable(v)) return false;
     vh::invoke<void>(kFit, v, uint64_t(item), uint64_t(0));
+    return true;
 }
 void remove(const Vehicle& v, uint32_t item) { vh::invoke<void>(kRemove, v, uint64_t(item)); }
 

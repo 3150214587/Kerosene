@@ -530,7 +530,13 @@ void* util::keptMemory(const wchar_t* name, size_t size) {
     const HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, DWORD(size), full);
     return h ? MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, size) : nullptr;
 #else
+    static std::map<std::wstring, std::vector<uint64_t>> kept;  // the simulator: one copy, so it only reads back its own
+    auto& m = kept[name];
+    if (m.empty()) m.resize(size / 8 + 1);
+    return m.data();
+#endif
 }
+
 namespace {
 // The pads through ViceHook's getPadState when it has one (XInput, and the layer's SDL3 pads), else XInput's own, merged
 // into *out. 0.14.5 (#341): out of padState, for padFollow.

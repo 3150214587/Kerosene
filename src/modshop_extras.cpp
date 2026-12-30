@@ -40,8 +40,13 @@ void open(const Vehicle& car) {
     if (g_on) return;
     if (motorcycle(car)) return util::log("extras: not for a motorcycle");  // they have a menu of their own, and the stand-ins are their parts
     g_car = car;
+    if (!wardrobe::uiTexts() || !kitHook::addMenuTexts(reinterpret_cast<uintptr_t>(getGameBase()), kNames, int(std::size(kNames)))) {
         if (g_late > 0) return;
         g_late = util::now() + 15.0;
+        return util::log("extras: the names aren't there yet (the text lookup: %s)", kitHook::textState());
+    }
+    g_late = 0;
+    goalOpen();
     if (answersOn()) {
         g_on = addTab();
         if (!g_on) answersOff();

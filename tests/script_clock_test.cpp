@@ -16,16 +16,32 @@ static bool about(double a, double b) { return std::fabs(a - b) < 0.35; }
 
 // The game's clock in frames of 5 to 40 ms. In each one the scripts ask before the menu's turn and after it.
 struct World {
+    Rule r;
+    int32_t now = 1000000, seen = 0, alive = 1000000;
     bool any = false, back = false;  // back: a script saw its clock go back
     void ask() {
+        const int32_t s = told(r, now, alive);
         back = back || (any && s < seen);
         any = true;
         seen = s;
     }
     void one(Mode m) {
+        ask();
+        if (m != r.mode || again(r, now) || lapsed(r, now, alive)) {  // the menu's turn, as in mtimers.cpp
+            r = next(r, m, now, alive);
+            ask();  // a script between the two
+        }
+        alive = now;
+        ask();
+    }
     void run(int32_t ms, Mode m) {
         one(m);
         for (const int32_t end = now + ms; now < end;) now = std::min(end, now + 5 + std::rand() % 36), one(m);
+    }
+    // The menu has no turn (it hangs), the scripts go on.
+    void hang(int32_t ms) {
+        for (const int32_t end = now + ms; now < end;) now = std::min(end, now + 5 + std::rand() % 36), ask();
+    }
     int64_t late() const { return behind(r, now, alive); }
 };
 static void clockTests() {
@@ -79,10 +95,31 @@ static void clockTests() {
     {
         World w;
         w.run(60000, Mode::Hold);
+        w.now = 500;  // an ask before the menu's turn too
+        w.ask(), w.back = false;
         w.one(Mode::Hold);
         CHECK(w.seen == 500 && w.late() == 0, "the game's clock began again: nothing to be behind of");
         w.run(2000000, Mode::Hold);
         CHECK(w.seen == 500, "and it's held from there");
+    }
+    {   // the menu hangs in a pause: the clock can't stand still for good
+        World w;
+        w.run(5000, Mode::Hold);
+        const int32_t at = w.seen;
+        w.hang(kLapse);
+        CHECK(w.seen == at, "no turn for 10 s: still held");
+        w.hang(60000);
+        CHECK(w.seen == at + 60000 && w.late() == 15000 && !w.back, "after that the scripts' clock goes on from where it stood");
+        w.run(5000, Mode::Hold);
+        CHECK(w.seen == at + 60000 && w.late() == 20000 && !w.back, "the menu is back: held again from there, never back");
+        w.run(5000, Mode::Keep), w.hang(60000), w.one(Mode::Keep);
+        CHECK(w.late() == 20000 && !w.back, "switched off, a menu without a turn changes nothing");
+        for (int i = 0; i < 300; ++i) w.one(Mode::Hold), w.hang(std::rand() % 13000);
+        CHECK(!w.back, "turns up to 13 s apart: never back");
+    }
+    {
+        World w;
+        w.now = w.alive = 2147480000;
         w.run(3000, Mode::Hold), w.run(600, Mode::Keep);
         CHECK(w.seen == 2147480600 && !w.back, "close to the largest number the clock can show");
     }

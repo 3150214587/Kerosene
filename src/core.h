@@ -167,6 +167,7 @@ bool layerButtons(uint32_t* xinput);
 // only the keys the open menu uses (arrows, numpad 0 2 4 5 6 8, Enter, Backspace, -, / and =, the menu key), so WASD still walks
 // and drives (0.10.2, from the VISE port). Every way the layer and the game read the keyboard is filtered (pads.cpp);
 // without a keyboard filter in this layer kBlockMenuKeys keeps the whole keyboard, as before.
+// With VH_BLOCK_KEYBOARD too (a hotkey being set): every key, also where only presses are kept (keepsPresses).
 constexpr uint32_t kBlockMenuKeys = 0x100;
 void block(uint32_t what);
 // This frame: the game doesn't get this one key (Key Bindings' Keep From Game, 0.11.0; lapses 0.4 s after the last
@@ -238,6 +239,9 @@ int checked(Kind k);
 int accepted(Kind k);
 bool validationDone();
 const Model* find(Kind k, uint64_t key);
+// 0.15.5: a ped model in Kerosene's own copy of the list, whatever peds.txt or an addon says. Null: not in it.
+struct BuiltInPed { std::string name; bool animal = false; };
+const BuiltInPed* builtInPed(uint64_t key);
 std::string prettyName(const std::string& name);  // "sandking_4dr" -> "Sandking 4dr"
 // A vehicle's name on screen (0.11.1): the language's name for it, else the game's English name (title=), else prettyName.
 std::string vehicleName(const Model& m);
@@ -483,6 +487,7 @@ struct Settings {
     bool experimental = true;   // allow features built on unverified natives
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool showHints = true;      // footer key hints
+    bool startupNotification = true;  // 0.15.5 (#573): the ready message at the start
     bool warnings = false;      // 0.13.1: warning and error notifications on screen (off: in ViceHook.log only)
     bool pictures = true;       // picture previews beside the menu (0.13.0: the vehicles' own pictures)
     bool scooterPreview = true; // 0.14.2 (#257): the card in the ScooterBros phone app, apart from the menu's
@@ -496,6 +501,7 @@ struct Settings {
     int pads[24] = {};             // their pad combos (two buttons, padCombo()); 0: none (the menu's: automatic)
     int padWindow = 150;           // 0.13.0, ms: a combo's two buttons go down within this of each other; until then (or a
                                    // combo) the game doesn't get them (pad_combo_window; 0: as before, no guard)
+    int loneTold = 0;              // 0.15.5: one-button hotkeys the player knows the game loses (bits; pad_alone_told)
 };
 extern Settings settings;
 
@@ -536,8 +542,10 @@ bool vhKeysChangeable();                    // this ViceHook.dll can change them
 bool vhSetKey(int which, int vk);           // false: this ViceHook can't, or refused it
 bool vhReload();                            // ViceHook reloads every plugin after this frame (Kerosene too); false: can't
 bool vhReloadable();                        // this ViceHook.dll can reload plugins on request (Reset Kerosene)
-enum class Layer : uint8_t { Victory, Darner, Larp, Vodka, Shadder, DarlingLucia };  // Shadder: 0.13.1; DarlingLucia: 0.15.0
+enum class Layer : uint8_t { Victory, Darner, Larp, Vodka, Shadder, Coroq, DarlingLucia, Suspect, Leila };  // Shadder: 0.13.1; the last two: 0.15.0
 Layer layer();                              // the layer the game runs in, by its program's name
+bool underShadderNative();                  // SHADDER Native: its game runs in engine\native\tequila.exe (0.15.5)
+bool onDarnersEngine();                     // darner, or a launcher whose native engine is built on it (0.15.5)
 bool underDarner();                         // the game runs in darner (not VIctory)
 bool underMiniXS();                         // the game runs in MiniXS (layer() is Larp then)
 const char* layerName();                    // "VIctory", "darner", "larp (CNF)", "MiniXS (larp)", "Vodka", "SHADDER (larp)"
@@ -577,10 +585,13 @@ bool reservedPad(int combo, std::string* who);  // a combo another mod uses (Vic
 bool padComboHeld(int combo);                 // both buttons down now
 bool padComboPressed(int combo);              // ... and the second went down this frame (not while typing or picking a key)
 bool hotkeyPressed(Hotkey h);                 // its key or its pad combo went down this frame (not while typing or picking a key)
-bool captureLonePad();                        // picking a key: A or Menu was pressed and let go alone (hold it, press another)
 // 0.15.0 (#283): a pad hotkey can also be one button alone (not A, B or Menu): padCombosClash says whether two combos can't both
 // be hotkeys (the same, or one a single button the other uses).
 bool padCombosClash(int a, int b);
+// 0.15.5: one button alone as a hotkey never reaches the game, so its picker asks first. askLoneButton: true: it has just said
+// what the game loses and wants the button pressed again (capture once more). False: two buttons, or the second press.
+bool askLoneButton(int combo);
+std::string captureText();                    // a row's value while its key is picked
 // Themes: the built-in ones (kAccentNames, by settings.accent 0..kAccentCount-1), then every
 // Kerosene\themes\*.ini file, in name order. settings.accent indexes this combined list.
 std::vector<std::string> themeNames();

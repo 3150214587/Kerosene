@@ -36,6 +36,8 @@ extern "C" void blockGameInput(uint32_t what) { g_vhBlock |= what; }
 static bool g_darner = false;  // the test runs "under darner"
 namespace ui {
 bool underDarner() { return g_darner; }
+bool onDarnersEngine() { return g_darner; }
+const char* layerName() { return g_darner ? "darner" : "larp"; }
 Layer layer() { return g_darner ? Layer::Darner : Layer::Larp; }
 int hotkey(Hotkey) { return VK_F5; }
 std::string keyName(int) { return "F5"; }
@@ -95,6 +97,7 @@ typedef bool(WINAPI* PadFn)(void*, uint32_t*);
 static uint32_t g_padOut[7];  // GameInputGamepadState as the game last got it
 static uint32_t padNow() { memset(g_padOut, 0, sizeof g_padOut); reinterpret_cast<PadFn>(g_readingVtbl[22])(g_reading, g_padOut); return g_padOut[0]; }
 static float padFloat(int i) { float f; memcpy(&f, &g_padOut[i], 4); return f; }
+
 // ---- a layer that hands the game its pads itself: a made-up game image with two pad objects and their table, where the
 // layer's update is a jump over the game's, as darner's native mode puts it.
 constexpr uint32_t kTable = 0x6310000, kUpdateCode = 0x7A5000;
@@ -259,6 +262,13 @@ static int nativePads() {
     Sleep(80);
     pads::tick();   // a whole frame without an ask
     CHECK(natFrame(All) == (All & ~Nav) && natTriggers(0.75f, 0.5f) && natSticks(0.5f, -0.5f, 0.25f, -0.25f), "nobody asks any more: it all comes back (the menu's buttons after the 0.4 s)");
+    pads::keepTriggers();
+    CHECK(natFrame(All) == (All & ~Nav) && natTriggers(0, 0) && natSticks(0.5f, -0.5f, 0.25f, -0.25f), "a shop menu opened here: the triggers rest, and only they do");
+    Sleep(260);
+    natFrame(All);
+    CHECK(natTriggers(0.75f, 0.5f), "0.2 s after the last ask they're the game's again");
+    Sleep(450);
+
     printf("-- what the combo guard hands on is a press that was kept back, on the pad it was on\n");
     const auto guard = [](bool pass) { pads::guardPad(0x8200, pass ? 0x0200 : 0, 150); };  // RB of RB + Y
     const auto rest = [&] { guard(false), natFrame(0), natFrame(0, 1); Sleep(350); guard(false), natFrame(0), natFrame(0, 1); };
@@ -294,6 +304,13 @@ static int nativePads() {
     CHECK(natFrame(RB) == RB && natFrame(0) == RB, "handed on just before the layer has it let go: still a whole tap");
     guard(false);
     CHECK(natFrame(0) == 0, "then let go");
+    rest();
+    natFrame(RB), natFrame(0), guard(true), natFrame(0);
+    pads::guardPad(0x8200, 0x0200, 150, 0x8200);  // ui.cpp: the tap is still handed on, and RB + Y is the combo now
+    CHECK(natFrame(RB | Y) == RB && natFrame(RB | Y) == RB, "RB + Y pressed while an RB tap is handed on: the tap isn't cut short");
+    Sleep(80);
+    CHECK(natFrame(RB | Y) == 0, "and the combo's own presses never come");
+    rest();
     natFrame(RB);
     natPad(0)[0x45C] = 0, natFrame(0), natPad(0)[0x45C] = 1;
     guard(true);
@@ -476,6 +493,7 @@ static int nativePads() {
     CHECK(padFloat(1) == 0.0f && padFloat(2) == 0.0f && natFrame(All) == All, "Kerosene goes away: nothing is added or kept any more");
     g_inDriverSeat = false;
     printf(fails ? "%d failed\n" : "all passed\n", fails);
+    return fails;
 }
 
 static int live() {
@@ -706,6 +724,41 @@ static int importsOf(int n, char** files) {
     return 0;
 }
 
+// Another mod that hooks the same imports after Kerosene and looks at them again from time to time (0.15.5, #564: VI Emotes): when
+// its own function isn't in the import any more, it calls whatever is there now.
+typedef SHORT(WINAPI* AsyncFn)(int);
+typedef DWORD(WINAPI* XGetFn)(DWORD, XINPUT_STATE*);
+static AsyncFn g_otherKeyNext;
+static XGetFn g_otherPadNext;
+static int g_otherDepth = 0;
+static bool g_otherLoop = false;  // it and Kerosene call each other without end (cut off here; in the game the stack runs out)
+static SHORT WINAPI otherKey(int vk) {
+    if (++g_otherDepth > 40) { g_otherLoop = true; --g_otherDepth; return 0; }
+    const SHORT v = g_otherKeyNext(vk);
+    --g_otherDepth;
+    return v;
+}
+static DWORD WINAPI otherPad(DWORD i, XINPUT_STATE* st) {
+    if (++g_otherDepth > 40) { g_otherLoop = true; --g_otherDepth; return ERROR_DEVICE_NOT_CONNECTED; }
+    const DWORD v = g_otherPadNext(i, st);
+    --g_otherDepth;
+    return v;
+}
+static void otherModLooks(void** key, void** pad) {
+    if (*key != reinterpret_cast<void*>(&otherKey)) g_otherKeyNext = reinterpret_cast<AsyncFn>(*key);
+    if (*pad != reinterpret_cast<void*>(&otherPad)) g_otherPadNext = reinterpret_cast<XGetFn>(*pad);
+}
+template <class F> static void** importWhere(HMODULE mod, F is) {
+    auto* base = reinterpret_cast<BYTE*>(mod);
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
+    auto* d = reinterpret_cast<IMAGE_IMPORT_DESCRIPTOR*>(base + nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress);
+    for (; d->Name; ++d)
+        for (auto* t = reinterpret_cast<IMAGE_THUNK_DATA64*>(base + d->FirstThunk); t->u1.Function; ++t)
+            if (is(reinterpret_cast<void*>(t->u1.Function))) return reinterpret_cast<void**>(&t->u1.Function);
+    return nullptr;
+}
+static void lookAgain() { pads::g_xiNextScan = 0, pads::g_xiScans = 0; pads::scanTick(); }
+
 int main(int argc, char** argv) {
     if (argc > 2 && std::strcmp(argv[1], "imports") == 0) return importsOf(argc - 2, argv + 2);
     if (argc > 1 && std::strcmp(argv[1], "live") == 0) return live();
@@ -789,7 +842,9 @@ int main(int argc, char** argv) {
         CHECK(padNow() == 0xFFFF, "drivetrain lets go: every button");
         pads::keepCameraPad(false);
         CHECK(!pads::drivingMask(rb) && padNow() == 0, "a camera mode keeps the whole pad: the drivetrain keeps nothing of its own");
+        pads::guardPad(0x8200, 0x8000, 150);
         CHECK(padNow() == 0, "and the combo guard hands no button on meanwhile");
+        pads::guardPad(0, 0, 0);
         Sleep(450);
         pads::g_camKeepAt = 0;  // as tick() does once no camera mode asks
         for (pads::StubData* d : pads::g_stubs) d->keep = ~pads::kGiNav;
@@ -863,8 +918,19 @@ int main(int argc, char** argv) {
     CHECK(kCount() == 1 && kState(keys, 8) == 1 && keys[0].vk == 'W', "menu open: the game still reads W, not Up or Enter");
     CHECK(pads::g_kb->bits[VK_F5 >> 3] & (1 << (VK_F5 & 7)), "the menu key is kept too");
     g_vhBlock = 0;
+    // 0.15.5 (#574): this program is its own game, as a native build: the menu's presses are kept from its window too.
+    CHECK(pads::keepsPresses(), "a native build: the menu's presses are kept from the window");
+    CHECK(pads::pressWanted(VK_UP) && pads::pressWanted(VK_RETURN) && !pads::pressWanted('W') && !pads::pressWanted(0) && !pads::pressWanted(256),
+          "the arrows and Enter are, W isn't");
+    pads::block(pads::kBlockMenuKeys | VH_BLOCK_KEYBOARD);
+    pads::tick();
+    CHECK(pads::pressWanted('W') && pads::pressWanted(VK_UP), "every key while a hotkey is being set");
     pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
     pads::tick();
+    CHECK(!pads::pressWanted('W') && !pads::pressWanted(VK_UP), "none for Noclip or Freecam alone: the layer's own panel hears them");
+    pads::g_pressesEnabled = false;
+    CHECK(!pads::keepsPresses(), "menu_key_messages=0: not");
+    pads::g_pressesEnabled = true;
     CHECK(g_vhBlock == (VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV) && kCount() == 0 && kState(keys, 8) == 0, "typing: every key kept, ViceHook's block too");
     pads::block(pads::kBlockMenuKeys);
     pads::tick();
@@ -920,6 +986,42 @@ int main(int argc, char** argv) {
             if (!same) Sleep(50);
         }
         CHECK(same && lKb(kb1) && GetKeyboardState(kb2), "they pass through while nothing is kept");
+
+        printf("-- another mod hooks the same imports (#564)\n");
+        void* const userKey = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetAsyncKeyState"));
+        void** const keySlot = importWhere(layer, [&](void* f) { auto* k = pads::keyStubAt(f); return k && k->orig == userKey; });
+        void** const padSlot = importWhere(layer, [&](void* f) { auto* x = pads::xiStubAt(f); return x && x->kind == 0; });
+        CHECK(keySlot && padSlot, "Kerosene's stubs are in the fake layer's key and pad imports");
+        if (keySlot && padSlot) {
+            void *const ourKey = *keySlot, *const ourPad = *padSlot;
+            XINPUT_STATE st{};
+            const auto calls = [&] { g_otherLoop = false; lKey('W'); lGet(3, &st); return !g_otherLoop; };
+            otherModLooks(keySlot, padSlot);
+            pads::writeSlot(keySlot, reinterpret_cast<void*>(&otherKey));
+            pads::writeSlot(padSlot, reinterpret_cast<void*>(&otherPad));
+            CHECK(calls(), "the other mod over Kerosene's: both are called, no loop");
+            for (int i = 0; i < 3; ++i) lookAgain(), otherModLooks(keySlot, padSlot);
+            CHECK(calls(), "both look again, three times: still no loop");
+            CHECK(*keySlot == reinterpret_cast<void*>(&otherKey) && *padSlot == reinterpret_cast<void*>(&otherPad), "the other mod's hooks are left where they are");
+            pads::block(VH_BLOCK_KEYBOARD);
+            pads::tick();
+            CHECK(lKey(VK_NUMLOCK) == 0 && pads::keyFilterOn(), "and Kerosene's still keeps keys from the layer under it");
+            Sleep(450);
+            pads::tick();
+            // A hot reload: the next copy knows which imports the one before hooked.
+            pads::KeyBlock* const kb = pads::g_kb;
+            pads::EmuState* const emu = pads::g_emu;
+            pads::g_kb = nullptr, pads::g_emu = nullptr, pads::g_book = nullptr, pads::g_keyImports = 0, pads::g_xiPatched = 0;
+            lookAgain(), otherModLooks(keySlot, padSlot);
+            CHECK(calls() && *keySlot == reinterpret_cast<void*>(&otherKey), "after a hot reload: no loop either");
+            CHECK(pads::g_kb == kb && pads::g_emu == emu && pads::keyFilterOn(), "and the new copy works the same filter");
+            // The import put back to Windows' own function (the other mod unloaded): hooked again.
+            pads::writeSlot(keySlot, userKey);
+            lookAgain();
+            CHECK(pads::keyStubAt(*keySlot) && calls(), "an import put back to Windows' function gets its stub again");
+            pads::writeSlot(keySlot, ourKey);
+            pads::writeSlot(padSlot, ourPad);
+        }
         pads::block(VH_BLOCK_KEYBOARD);
         pads::tick();
         CHECK(lKey(VK_NUMLOCK) == 0 && lKb(kb1) && !(kb1['W'] & 0x80), "typing: the layer reads no key (toggle bits aside)");

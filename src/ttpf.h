@@ -41,6 +41,7 @@ bool decode(uint64_t key, Picture* out, int downscale, std::string* why);
 
 // A zlib stream's first size bytes (kitfiles.cpp). False: damaged, or shorter than that.
 bool inflate(const uint8_t* from, size_t n, uint8_t* to, size_t size);
+
 // One piece of the store's file that a texture is in, and what the game holds once it has read it (tiled, not packed).
 struct Piece {
     uint64_t offset = 0;               // in the file

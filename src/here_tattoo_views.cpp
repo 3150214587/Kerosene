@@ -1,10 +1,16 @@
 // Kerosene - Tattoo Anywhere: where a tattoo or a piercing sits: the view on it, the pose that shows it, and the hair out of its way.
 #include "here_tattoo_views.h"
+#include "tattoos.h"
+
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <algorithm>
 #include <iterator>
 
 namespace nativeWardrobe {
+// The slot's own name says where it sits ("backfull", "armlwrltinn"): the part, lt / rt, then the side of it: out, inn, frt, bck. The camera
+// goes there; turning and zooming start from that view.
+std::string tatPlace(uint32_t slot) { return tattoos::place(slot); }
+bool tatUnnamed(uint32_t slot) { return tattoos::is(slot) && tattoos::place(slot).empty(); }  // seen whole, not from the last place looked at
 TatView tatView(const std::string& n) {
     const auto has = [&n](const char* w) { return n.find(w) != std::string::npos; };
     const auto starts = [&n](const char* w) { return n.rfind(w, 0) == 0; };

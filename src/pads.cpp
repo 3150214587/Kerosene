@@ -536,6 +536,7 @@ void ensureThread() {
 // The three zeroed imm64 fields take d's address (kStubImm). (A stub of 0.10.2's first builds, without the triggers,
 // is left in place after a hot reload and called by the new one.)
 const unsigned char kStub[] = {
+    0x56, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xD6, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41,
     0xFF, 0x12, 0x89, 0xC3, 0x84, 0xDB, 0x74, 0x03, 0x48, 0x85, 0xF6, 0x0F, 0x84, 0x90, 0x00, 0x00, 0x00, 0x49, 0xBA, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41, 0xFF, 0x52, 0x10, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x49, 0x3B, 0x42, 0x08, 0x73, 0x07, 0x45, 0x8B, 0x5A, 0x18, 0x44, 0x21, 0x1E, 0x49, 0x3B, 0x42, 0x50, 0x73, 0x14,
@@ -631,6 +632,7 @@ bool g_settingsRead = false;
 bool g_filterEnabled = true;     // settings.ini pad_game_filter
 bool g_emuEnabled = true;        // settings.ini pad_emulation
 bool g_keysEnabled = true;       // settings.ini menu_keys_only
+bool g_pressesEnabled = true;    // settings.ini menu_key_messages
 bool g_driveEnabled = true;      // settings.ini keyboard_driving
 bool g_padInput = true;          // settings.ini pad_input
 void* g_giInput = nullptr;       // the layer's IGameInput, created once through the game's import and kept
@@ -759,6 +761,7 @@ void useStub(StubData* d) {
     for (StubData* s : g_stubs)
         if (s == d) return;
     g_stubs.push_back(d);
+}
 // A GameInput gamepad stub's.
 void useGiStub(StubData* d) {
     if (!g_native) return useStub(d);
@@ -891,12 +894,72 @@ KeyBlock* keyBlock() {
     return b;
 }
 
+// 0.15.5 (#564): the imports that got a stub, so none gets a second one. VI Emotes hooks the same imports after Kerosene, and the
+// next look (every 10 s) put a new stub over its hook; it then called that stub, the stub called it, and the stack ran out.
+// In memory with a name of this process's own, whose handle stays open: after a hot reload the next copy finds it.
+struct EmuState;
+struct HookBook {
+    uint32_t magic;
+    uint32_t count;
+    KeyBlock* kb;    // the block and the pad the stubs read: with another mod's hook on top they can't be found through a stub
+    EmuState* emu;
+    void** slot[500];
+};
+constexpr uint32_t kBookMagic = 0x4B424B52;  // "RKBK"
+HookBook* g_book = nullptr;
+int g_wrapped = 0;  // the last look: imports another mod has hooked over Kerosene's stub
+
+HookBook* hookBook() {
+    if (g_book) return g_book;
+    wchar_t name[64];
+    swprintf_s(name, L"Local\\Kerosene-input-hooks-%lu", GetCurrentProcessId());
+    void* view = nullptr;
+    if (HANDLE h = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(HookBook), name)) {
+        view = MapViewOfFile(h, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(HookBook));
+        if (!view) CloseHandle(h);  // else it stays open until the game ends
+    }
+    static HookBook own{};  // no such memory to be had: this copy's own
+    g_book = view ? static_cast<HookBook*>(view) : &own;
+    g_book->magic = kBookMagic;
+    return g_book;
+}
+void bookSlot(void** slot) {
+    HookBook* b = hookBook();
+    for (uint32_t i = 0; i < b->count && i < std::size(b->slot); ++i)
+        if (b->slot[i] == slot) return;
+    if (b->count < std::size(b->slot)) b->slot[b->count++] = slot;
+}
+// slot had a stub, and what's there now is another mod's. Not when it's Windows' own function again (that mod let go, or the
+// module was loaded anew): that gets a stub as the first time.
+bool wrappedByOther(void** slot, void* cur) {
+    const HookBook* b = hookBook();
+    bool had = false;
+    for (uint32_t i = 0; i < b->count && i < std::size(b->slot); ++i) had = had || b->slot[i] == slot;
+    if (!had) return false;
+    HMODULE mod = nullptr;
+    wchar_t path[MAX_PATH] = L"";
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           static_cast<LPCWSTR>(cur), &mod) && GetModuleFileNameW(mod, path, MAX_PATH)) {
+        const wchar_t* file = wcsrchr(path, L'\\');
+        file = file ? file + 1 : path;
+        if (_wcsicmp(file, L"user32.dll") == 0 || _wcsnicmp(file, L"xinput", 6) == 0) return false;
+    }
+    ++g_wrapped;
+    return true;
+}
+
 // A key stub of `kind` for orig in slot (an import or a vtable entry), or the one already there (an earlier copy's).
 bool putKeyStub(void** slot, KeyKind kind, void* orig2 = nullptr) {
     void* cur = *slot;
     if (KeyData* x = keyStubAt(cur)) {
         if (!g_kb) g_kb = x->kb;
+        bookSlot(slot), hookBook()->kb = g_kb;
         return true;
+    }
+    if (wrappedByOther(slot, cur)) {
+        KeyBlock* const kb = hookBook()->kb;
+        if (!g_kb && readable(kb, sizeof(KeyBlock)) && kb->magic == kKbMagic) g_kb = kb;
+        return g_kb != nullptr;
     }
     if (!readable(cur, 1) || !keyBlock()) return false;
     auto* d = static_cast<KeyData*>(VirtualAlloc(nullptr, sizeof(KeyData), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
@@ -909,7 +972,9 @@ bool putKeyStub(void** slot, KeyKind kind, void* orig2 = nullptr) {
     d->orig2 = orig2;
     const KeyTemplate& t = kKeyTemplates[kind];
     void* code = d->now ? makeCode(t.code, t.size, t.imm, t.nimm, d) : nullptr;
-    return code && writeSlot(slot, code);  // on failure the data (and code) stay unused: harmless
+    if (!code || !writeSlot(slot, code)) return false;  // the data (and code) stay unused: harmless
+    bookSlot(slot), hookBook()->kb = g_kb;
+    return true;
 }
 
 // GameInput keyboard readings: GetKeyState, then GetKeyCount (which reads the keys through the original GetKeyState).
@@ -935,6 +1000,18 @@ void addMenuKeys(BYTE* bits) {
 }
 void addAllKeys(BYTE* bits) {
     for (int vk = 0x08; vk < 0xFF; ++vk) bits[vk >> 3] |= BYTE(1 << (vk & 7));
+}
+
+// The keys whose press messages are kept from the window (pressWanted): asked for in a frame, published by the next.
+BYTE g_pressReq[32];
+bool g_pressReqAny = false;
+std::atomic<uint8_t> g_pressBits[32];
+std::atomic<ULONGLONG> g_pressUntil{0};
+void publishPresses() {
+    for (int i = 0; i < 32; ++i) g_pressBits[i] = g_pressReq[i];
+    g_pressUntil = g_pressReqAny ? GetTickCount64() + 400 : 0;
+    std::memset(g_pressReq, 0, sizeof(g_pressReq));
+    g_pressReqAny = false;
 }
 
 // The keyboard filter is in (some keyboard path of the layer, or of the game, has a stub).
@@ -984,7 +1061,7 @@ bool hookReadingTable(void** vtbl) {
     StubData* d = makeStub(cur, &code);
     if (!d) return false;
     if (!writeSlot(&vtbl[kSlotGamepadState], code)) return false;  // the stub stays unused: harmless
-    useStub(d);
+    useGiStub(d);
     return true;
 }
 
@@ -1107,6 +1184,8 @@ int giLetGo() {
     void** vtbl = *static_cast<void***>(reading);
     if (readable(vtbl + kSlotGamepadState, sizeof(void*)))
         if (StubData* d = stubAt(vtbl[kSlotGamepadState])) d->until = d->zeroUntil = d->zeroRUntil = d->zeroTUntil = d->gUntil = d->orUntil = 0;
+    reinterpret_cast<GiReleaseFn>(vtbl[2])(reading);
+    return 1;
 }
 // What the layer hands the game for its pads right now (the reading's own GetGamepadState, never Kerosene's stub):
 // GameInputGamepadState, buttons then six floats (LT, RT, left stick X Y, right stick X Y). False: the layer has no
@@ -1154,6 +1233,7 @@ void readSettings() {
     g_emuEnabled = emulation != 0;
     g_emuForce.store(emulation == 2);
     g_keysEnabled = ini.geti("menu_keys_only", 1) != 0;
+    g_pressesEnabled = ini.geti("menu_key_messages", 1) != 0;
     g_driveEnabled = ini.geti("keyboard_driving", 1) != 0;
     g_padInput = ini.geti("pad_input", 1) != 0;
     if (!g_padInput) {
@@ -1206,8 +1286,56 @@ const unsigned char kNatCode[] = {
     0x3D, 0xB0, 0x05, 0x00, 0x00, 0x75, 0xE5, 0xEB, 0x06, 0x48, 0x01, 0xF8, 0x48, 0x89, 0xC3, 0x8A, 0x86, 0x5C, 0x04, 0x00,
     0x00, 0x3C, 0x01, 0x75, 0x5A, 0xFF, 0x57, 0x10, 0x48, 0x39, 0x33, 0x75, 0x10, 0x48, 0x89, 0xC1, 0x48, 0x2B, 0x4B, 0x08,
     0x48, 0x81, 0xF9, 0x2D, 0x01, 0x00, 0x00, 0x72, 0x12, 0x48, 0x89, 0x33, 0x48, 0xC7, 0x43, 0x20, 0x00, 0x00, 0x00, 0x00,
+    0x0F, 0x57, 0xC0, 0x0F, 0x11, 0x43, 0x10, 0x48, 0x89, 0x43, 0x08, 0x8B, 0x6E, 0x30, 0x31, 0xC9, 0x45, 0x31, 0xFF, 0x8D,
+    0x51, 0x02, 0x0F, 0xB6, 0xD2, 0x0F, 0xA3, 0xD5, 0x73, 0x05, 0x44, 0x0B, 0x7C, 0x8F, 0x7C, 0x48, 0xFF, 0xC1, 0x48, 0x83,
+    0xF9, 0x0E, 0x75, 0xE7, 0x45, 0x85, 0xFF, 0x74, 0x1C, 0x48, 0x89, 0x77, 0x68, 0xEB, 0x1F, 0x48, 0x39, 0x33, 0x0F, 0x85,
+    0x87, 0x03, 0x00, 0x00, 0x48, 0xC7, 0x43, 0x08, 0x00, 0x00, 0x00, 0x00, 0xE9, 0x7A, 0x03, 0x00, 0x00, 0x48, 0x8B, 0x4F,
+    0x68, 0x48, 0x85, 0xC9, 0x74, 0xDB, 0x48, 0x8B, 0x4F, 0x68, 0x48, 0x39, 0xF1, 0x75, 0x08, 0x44, 0x89, 0x7F, 0x70, 0x48,
+    0x89, 0x47, 0x60, 0x48, 0x8B, 0x4F, 0x08, 0x41, 0xB8, 0xFF, 0xFF, 0xFF, 0xFF, 0xBA, 0xFF, 0xFF, 0xFF, 0xFF, 0x48, 0x39,
+    0xC8, 0x73, 0x03, 0x8B, 0x57, 0x18, 0x89, 0x54, 0x24, 0x2C, 0x48, 0x8B, 0x4F, 0x50, 0x31, 0xD2, 0xC7, 0x44, 0x24, 0x20,
     0x00, 0x00, 0x00, 0x00, 0x41, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x48, 0x39, 0xC8, 0x73, 0x2E, 0x44, 0x8B, 0x47, 0x40, 0x8B,
     0x4B, 0x10, 0x44, 0x09, 0xF9, 0x44, 0x8B, 0x97, 0xB4, 0x00, 0x00, 0x00, 0x41, 0x21, 0xCA, 0x48, 0x8B, 0x4F, 0x48, 0x48,
+    0x39, 0xC8, 0x73, 0x09, 0x8B, 0x4F, 0x44, 0x89, 0x4C, 0x24, 0x20, 0xEB, 0x08, 0xC7, 0x44, 0x24, 0x20, 0x00, 0x00, 0x00,
+    0x00, 0x44, 0x89, 0x44, 0x24, 0x28, 0x41, 0xB8, 0x33, 0x33, 0x33, 0x33, 0x45, 0x31, 0xC9, 0x49, 0x83, 0xF9, 0x03, 0x0F,
+    0x87, 0x81, 0x00, 0x00, 0x00, 0x44, 0x89, 0xD1, 0xD1, 0xE9, 0x81, 0xE1, 0x55, 0x55, 0x55, 0x55, 0x45, 0x89, 0xD3, 0x41,
+    0x29, 0xCB, 0x44, 0x89, 0xD9, 0x44, 0x21, 0xC1, 0x41, 0xC1, 0xEB, 0x02, 0x45, 0x21, 0xC3, 0x41, 0x01, 0xCB, 0x44, 0x89,
+    0xD9, 0xC1, 0xE9, 0x04, 0x44, 0x01, 0xD9, 0x81, 0xE1, 0x0F, 0x0F, 0x0F, 0x0F, 0x69, 0xC9, 0x01, 0x01, 0x01, 0x01, 0xC1,
+    0xE9, 0x18, 0x83, 0xF9, 0x01, 0x77, 0x43, 0x49, 0x39, 0xDE, 0x74, 0x2F, 0x48, 0x89, 0xC1, 0x49, 0x2B, 0x4E, 0x08, 0x48,
+    0x81, 0xF9, 0x2C, 0x01, 0x00, 0x00, 0x77, 0x1F, 0x8B, 0x8F, 0xB4, 0x00, 0x00, 0x00, 0x41, 0x23, 0x4E, 0x10, 0x44, 0x8B,
+    0x9F, 0xB4, 0x00, 0x00, 0x00, 0x45, 0x23, 0x5E, 0x10, 0x41, 0xFF, 0xCB, 0x44, 0x85, 0xD9, 0x44, 0x0F, 0x45, 0xD2, 0x49,
+    0xFF, 0xC1, 0x49, 0x81, 0xC6, 0xA8, 0x01, 0x00, 0x00, 0xE9, 0x75, 0xFF, 0xFF, 0xFF, 0x89, 0x6C, 0x24, 0x34, 0x48, 0x89,
+    0x74, 0x24, 0x38, 0x8B, 0x6B, 0x24, 0x44, 0x09, 0xD5, 0x89, 0x6B, 0x24, 0x41, 0xF7, 0xD2, 0x44, 0x23, 0x53, 0x18, 0x44,
+    0x89, 0x53, 0x18, 0x89, 0x6C, 0x24, 0x24, 0xF7, 0xD5, 0x23, 0x6C, 0x24, 0x20, 0x45, 0x89, 0xFC, 0x41, 0xF7, 0xD4, 0x44,
+    0x8B, 0x73, 0x20, 0x44, 0x8B, 0x4B, 0x10, 0x44, 0x8B, 0x6B, 0x1C, 0x45, 0x21, 0xCC, 0x41, 0xF7, 0xD1, 0x44, 0x89, 0x7C,
+    0x24, 0x30, 0x45, 0x21, 0xF9, 0x45, 0x31, 0xDB, 0x45, 0x31, 0xC0, 0x42, 0x8B, 0x54, 0x9F, 0x7C, 0x89, 0xD6, 0xF7, 0xD6,
+    0x41, 0x85, 0xD1, 0x74, 0x16, 0x4A, 0x89, 0x44, 0xDB, 0x38, 0x21, 0x73, 0x14, 0x41, 0x21, 0xF2, 0x44, 0x89, 0x53, 0x18,
+    0x41, 0x21, 0xF5, 0x44, 0x89, 0x6B, 0x1C, 0x41, 0x85, 0xD6, 0x74, 0x1C, 0x4A, 0x3B, 0x84, 0xDB, 0x38, 0x01, 0x00, 0x00,
+    0x73, 0x08, 0x89, 0xD1, 0x23, 0x4C, 0x24, 0x20, 0x75, 0x0A, 0x41, 0x21, 0xF6, 0x44, 0x89, 0x73, 0x20, 0x41, 0x09, 0xD0,
+    0x41, 0x85, 0xD4, 0x74, 0x4E, 0x4A, 0x89, 0x84, 0xDB, 0xB8, 0x00, 0x00, 0x00, 0x8B, 0x4B, 0x14, 0x44, 0x8B, 0x7C, 0x24,
+    0x24, 0x41, 0x09, 0xCF, 0x41, 0x85, 0xD7, 0x74, 0x23, 0x85, 0xEA, 0x74, 0x26, 0x4E, 0x8B, 0x7C, 0xDB, 0x38, 0x49, 0x83,
+    0xC7, 0x3C, 0x4C, 0x39, 0xF8, 0x73, 0x18, 0x41, 0x09, 0xD6, 0x44, 0x89, 0x73, 0x20, 0x4E, 0x89, 0xBC, 0xDB, 0x38, 0x01,
+    0x00, 0x00, 0xEB, 0x07, 0x41, 0x09, 0xD5, 0x44, 0x89, 0x6B, 0x1C, 0x21, 0xF1, 0x89, 0x4B, 0x14, 0x41, 0x21, 0xF2, 0x44,
+    0x89, 0x53, 0x18, 0x41, 0x85, 0xD5, 0x74, 0x5D, 0x4A, 0x8B, 0x8C, 0xDB, 0xB8, 0x00, 0x00, 0x00, 0x49, 0x89, 0xC7, 0x49,
+    0x29, 0xCF, 0x49, 0x81, 0xFF, 0x2D, 0x01, 0x00, 0x00, 0x72, 0x09, 0x41, 0x21, 0xF5, 0x44, 0x89, 0x6B, 0x1C, 0xEB, 0x3D,
+    0x45, 0x89, 0xF7, 0x45, 0x09, 0xC7, 0x41, 0xF7, 0xD7, 0x41, 0x21, 0xEF, 0x41, 0x85, 0xD7, 0x74, 0x2C, 0x4A, 0x2B, 0x4C,
+    0xDB, 0x38, 0x48, 0x83, 0xF9, 0x3D, 0x41, 0xBF, 0x3C, 0x00, 0x00, 0x00, 0x49, 0x0F, 0x42, 0xCF, 0x41, 0x21, 0xF5, 0x44,
+    0x89, 0x6B, 0x1C, 0x41, 0x09, 0xD6, 0x44, 0x89, 0x73, 0x20, 0x48, 0x01, 0xC1, 0x4A, 0x89, 0x8C, 0xDB, 0x38, 0x01, 0x00,
+    0x00, 0x49, 0xFF, 0xC3, 0x49, 0x83, 0xFB, 0x0E, 0x0F, 0x85, 0xF9, 0xFE, 0xFF, 0xFF, 0x44, 0x8B, 0x4C, 0x24, 0x30, 0x44,
+    0x89, 0x4B, 0x10, 0x8B, 0x4C, 0x24, 0x24, 0x44, 0x21, 0xC9, 0x89, 0x4B, 0x24, 0x45, 0x09, 0xF0, 0x41, 0xF7, 0xD0, 0x44,
+    0x21, 0xC5, 0x89, 0xEA, 0x44, 0x21, 0xCA, 0x44, 0x09, 0xD2, 0x89, 0x53, 0x18, 0x44, 0x8B, 0x54, 0x24, 0x28, 0x44, 0x89,
+    0xD1, 0x44, 0x8B, 0x44, 0x24, 0x2C, 0x44, 0x21, 0xC1, 0x09, 0xD1, 0x44, 0x21, 0xC9, 0x09, 0x4B, 0x14, 0x44, 0x09, 0xD2,
+    0x44, 0x21, 0xC2, 0x09, 0xEA, 0x44, 0x21, 0xCA, 0x44, 0x09, 0xF2, 0x44, 0x8B, 0x7C, 0x24, 0x34, 0x45, 0x89, 0xF8, 0x41,
+    0xF7, 0xD0, 0x45, 0x31, 0xD2, 0x41, 0xBB, 0x00, 0x00, 0x80, 0x3F, 0x45, 0x89, 0xF9, 0x4C, 0x8B, 0x74, 0x24, 0x38, 0x42,
+    0x8B, 0x74, 0x97, 0x7C, 0x49, 0x8D, 0x4A, 0x02, 0xBB, 0x01, 0x00, 0x00, 0x00, 0xD3, 0xE3, 0x85, 0xF6, 0x74, 0x20, 0x85,
+    0xD6, 0x40, 0x0F, 0x94, 0xC5, 0x41, 0x0F, 0xA3, 0xC8, 0x40, 0x80, 0xDD, 0x00, 0x74, 0x10, 0x21, 0xD6, 0x41, 0x31, 0xD9,
+    0x85, 0xF6, 0x41, 0x0F, 0x45, 0xF3, 0x43, 0x89, 0x74, 0x96, 0x50, 0x49, 0xFF, 0xC2, 0x49, 0x83, 0xFA, 0x0E, 0x75, 0xC3,
+    0x45, 0x39, 0xF9, 0x74, 0x0B, 0x45, 0x89, 0x4E, 0x30, 0x45, 0x89, 0x8E, 0xA8, 0x04, 0x00, 0x00, 0x48, 0x8B, 0x4F, 0x30,
+    0x48, 0x39, 0xC8, 0x73, 0x20, 0x41, 0xC7, 0x46, 0x3C, 0x00, 0x00, 0x00, 0x00, 0x41, 0xC7, 0x46, 0x38, 0x00, 0x00, 0x00,
+    0x00, 0x41, 0xC7, 0x46, 0x4C, 0x00, 0x00, 0x00, 0x00, 0x41, 0xC7, 0x46, 0x48, 0x00, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x4F,
+    0x38, 0x48, 0x39, 0xC8, 0x73, 0x10, 0x41, 0xC7, 0x46, 0x44, 0x00, 0x00, 0x00, 0x00, 0x41, 0xC7, 0x46, 0x40, 0x00, 0x00,
+    0x00, 0x00, 0x48, 0x8B, 0x4F, 0x58, 0x48, 0x39, 0xC8, 0x73, 0x10, 0x41, 0xC7, 0x46, 0x4C, 0x00, 0x00, 0x00, 0x00, 0x41,
+    0xC7, 0x46, 0x48, 0x00, 0x00, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x48, 0x5B, 0x5D, 0x5F, 0x5E, 0x41, 0x5C, 0x41, 0x5D, 0x41,
+    0x5E, 0x41, 0x5F, 0xC3};
 const size_t kNatImm = 21;  // where its data block's address goes
 struct NatData {
     StubData d;                      // what keeps buttons, triggers and sticks from the game, as for the GameInput stub
@@ -1324,6 +1452,7 @@ void nativeTick() {
     g_nativeNext = now + 3000;
     g_nativeLooked = nativeInstall();
 }
+
 // Script thread, every frame: the layer's input object (once a pad is there, or at once for the keyboard filter), then
 // the filters in its readings, every 3 s until the layer has the reading to hand out (a gamepad reading only once it
 // sees a pad).
@@ -1515,7 +1644,13 @@ bool patchImport(void** slot, int kind) {
     void* cur = *slot;
     if (XiData* x = xiStubAt(cur)) {
         if (!g_emu) g_emu = x->emu;  // an earlier copy's: share its pad block
+        bookSlot(slot), hookBook()->emu = g_emu;
         return true;
+    }
+    if (wrappedByOther(slot, cur)) {  // 0.15.5 (#564)
+        EmuState* const emu = hookBook()->emu;
+        if (!g_emu && readable(emu, sizeof(EmuState)) && emu->magic == kEmuMagic) g_emu = emu;
+        return g_emu != nullptr;
     }
     if (!readable(cur, 1) || !emuState()) return false;
     auto* d = static_cast<XiData*>(VirtualAlloc(nullptr, sizeof(XiData), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
@@ -1528,8 +1663,9 @@ bool patchImport(void** slot, int kind) {
     void* code = kind == 2 ? makeCode(kXiHere, sizeof(kXiHere), kXiHereImm, 3, d)
                            : makeCode(kind == 1 ? kXiCaps : kXiState, kind == 1 ? sizeof(kXiCaps) : sizeof(kXiState), kXiImm,
                                       3, d);
-    if (!code || !d->now) return false;  // the data (and any code) stay unused: harmless
-    return writeSlot(slot, code);
+    if (!code || !d->now || !writeSlot(slot, code)) return false;  // the data (and any code) stay unused: harmless
+    bookSlot(slot), hookBook()->emu = g_emu;
+    return true;
 }
 
 bool startsWithI(const char* s, const char* prefix) {
@@ -1845,6 +1981,7 @@ int hidPatchGuarded(char* who, size_t cap, bool letGo = false) { __try { return 
 #else
 int hidPatchGuarded(char* who, size_t cap, bool letGo = false) { return hidPatchLayer(who, cap, letGo); }
 #endif
+
 void hidLetGo() {
     char who[64] = "";
     if (ui::onDarnersEngine()) hidPatchGuarded(who, sizeof(who), true);
@@ -1852,7 +1989,7 @@ void hidLetGo() {
 
 // Script thread, every frame: puts the stubs in once it's known they're needed, and keeps the rules to the pads there.
 void hidTick() {
-    if (!g_giUnreachable || !g_filterEnabled || !g_padInput || !ui::underDarner()) return;
+    if (!g_giUnreachable || !g_filterEnabled || !g_padInput || !ui::onDarnersEngine()) return;
     if (g_native || g_nativeWait) {  // the game's own pad objects are filtered (or will be): every pad, the combos too
         char who[64] = "";
         if (g_native && !g_hidDone) g_hidDone = true, hidPatchGuarded(who, sizeof(who), true);  // once: an earlier copy's
@@ -1865,12 +2002,12 @@ void hidTick() {
         const int n = hidPatchGuarded(who, sizeof(who));
         g_hidDone = n != 0 || ++g_hidTries >= 5;
         if (n > 0)
-            util::log("pads: darner reads the pads itself (%s): %d of its imports filtered; its copy of a PlayStation pad's "
+            util::log("pads: %s reads the pads itself (%s): %d of its imports filtered; its copy of a PlayStation pad's "
                       "reports leaves out the d-pad, A and B while the menu is open (a Switch Pro pad's when it's connected after "
-                      "the start)", who, n);
+                      "the start)", ui::layerName(), who, n);
         else if (g_hidDone)
-            util::log("pads: darner's own pad reader wasn't found%s: the d-pad may also move the game while the menu is open",
-                      n < 0 ? " (a fault)" : "");
+            util::log("pads: %s's own pad reader wasn't found%s: the d-pad may also move the game while the menu is open",
+                      ui::layerName(), n < 0 ? " (a fault)" : "");
     }
     if (!g_hid) return;
     std::vector<std::pair<Kind, DWORD>> pads;
@@ -2039,12 +2176,18 @@ void scanTick() {
     ++g_xiScans;
     findXInputRaw();
     int xi = 0, keys = 0;
+    static bool wrappedSaid = false;
+    g_wrapped = 0;
     if (patchLayerGuarded(&xi, &keys) < 0) {
         g_scanFault = true;
         g_emuMode = kEmuOff;
         util::log("pads: a fault while looking at the layer's imports: no Xbox pad emulation, and the menu keeps the whole "
                   "keyboard from the game");
         return;
+    }
+    if (g_wrapped && !wrappedSaid) {
+        wrappedSaid = true;
+        util::log("pads: another mod hooked %d of the layer's keyboard and pad imports after Kerosene: left as they are", g_wrapped);
     }
     wchar_t exe[MAX_PATH] = L"";
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -2171,19 +2314,21 @@ bool switchOff(const char* name) {
 struct OwnReader {
     const char* text;
     unsigned kinds;
-    const char* off[3];
+    const char* off[12];
     const char* who;
 };
 const OwnReader kOwnReaders[] = {
     // larp's PlayStation reader: LarpCity (v1.3.1-amd-rc.4, checked in its larp.exe), larp-amd, MiniXS, Vodka 0.5,
     // larp-dilih; darner (checked in its darner.exe); VIctory-NVIDIA's forks (kilo-nvidia).
-    {"PlayStation pad connected", kSonyBits, {"LARP_DUALSENSE", "DARNER_DUALSENSE", "VICTORY_DUALSENSE"},
+    {"PlayStation pad connected", kSonyBits, {"LARP_DUALSENSE", "DARNER_DUALSENSE", "VICTORY_DUALSENSE", "SUSPECT_DUALSENSE",
+                                              "SUSPECT_NATIVE_DUALSENSE", "LEILA_DUALSENSE", "CLANCY_DUALSENSE", "LEONIDA_DUALSENSE",
+                                              "VCRR_DUALSENSE", "KN_DUALSENSE", "VICTORYX_DUALSENSE"},
      "a PlayStation reader of its own (larp's, as in LarpCity, larp-amd, MiniXS, Vodka, larp-dilih and darner)"},
     // foxhound's (crates/victory-hle/src/modules/gameinput/hid.rs), and Ocean Drive's if it kept it from foxhound.
     {"a Sony pad on raw HID", kSonyBits, {"VICTORY_HID_PADS", nullptr, nullptr},
      "a PlayStation reader of its own (foxhound's)"},
     // darner's and kilo-nvidia's generic HID reader: other pads, Switch Pro included (by its Nintendo layout).
-    {"generic pad disconnected", 1u << kSwitchPro, {"DARNER_GENERIC_PADS", "VICTORY_GENERIC_PADS", nullptr},
+    {"generic pad disconnected", 1u << kSwitchPro, {"DARNER_GENERIC_PADS", "VICTORY_GENERIC_PADS", "SUSPECT_NATIVE_GENERIC_PADS"},
      "a generic pad reader of its own (darner's), which reads Switch Pro pads"},
 };
 constexpr int kOwnReaderCount = int(sizeof(kOwnReaders) / sizeof(kOwnReaders[0]));
@@ -2292,7 +2437,7 @@ void sdlNoteTick() {
         if (name && switchOff(name)) return;     // switched off: SDL is the layer's way to read them
     wchar_t path[MAX_PATH] = L"";
     GetModuleFileNameW(sdl, path, MAX_PATH);
-    // SHADDER ships that very SDL3.dll itself and needs it (0.15.0): only larp, its forks under its
+    // SHADDER and Coroq ship that very SDL3.dll themselves, and SHADDER needs it (0.15.0): only larp, its forks under its
     // name and Vodka ever got a copy from the installer.
     if (ui::layer() != ui::Layer::Larp && ui::layer() != ui::Layer::Vodka) return;
     if (!ourSdl(path)) return;                   // the layer's own: its choice
@@ -2680,6 +2825,8 @@ void keepCameraPad(bool rightStick) {
     }
     g_camEmuRight.store(rightStick);
     g_camEmuUntil.store(until);
+}
+
 // Only the triggers: the shop menus opened here zoom with them, and the game's own shop camera took the picture every other frame
 // while one was held. Its menu needs everything else, the left stick too.
 void keepTriggers() {
@@ -2708,9 +2855,9 @@ uint32_t xinputBits(uint32_t gi) {
 // stop (the game's pause menu, its map and settings, a load) or Kerosene goes away; and with nothing to keep, it's off.
 bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, uint32_t used) {
     if (!g_padInput || !g_filterEnabled || g_stubs.empty()) return false;
+    const ULONGLONG now = GetTickCount64();
     if (g_camKeepAt) pass = 0;  // a camera mode or an addon has the whole pad: nothing is handed on
     const uint32_t keep = ~giBits(hide), bits = giBits(pass);
-    const ULONGLONG now = GetTickCount64();
     const ULONGLONG until = pass && passMs ? now + passMs : 0;
     const ULONGLONG guardUntil = hide || pass ? now + kGuardLapseMs : 0;
     if (g_native) g_natData->combo = giBits(used);
@@ -2734,6 +2881,7 @@ bool layerButtons(uint32_t* xinput) {
     if (g_native) {  // the native pads: as the layer last wrote them, before the filter. Never GameInput's: that can be another pad
         if (!g_padInput || !g_filterEnabled || g_natData->seenAt + kNatStaleMs < GetTickCount64()) return false;
         *xinput = xinputBits(uint32_t(g_natData->seen));
+        return true;
     }
     if (g_layerButtonsFault || !g_padInput || !g_filterEnabled || !g_giInput || g_stubs.empty()) return false;
     uint32_t gi = 0;
@@ -2771,12 +2919,14 @@ void tick() {
     // before the camera mode or the addon asks again (when frames stop altogether, all of it lapses 0.4 s after the last ask).
     if (g_camKeepAt && !g_camAsked && GetTickCount64() - g_camKeepAt > 60) {
         g_camKeepAt = 0;
+        g_camEmuUntil.store(0);
         for (StubData* d : g_stubs) d->keep = ~kGiNav, d->zeroUntil = 0, d->zeroRUntil = 0;
     }
     g_camAsked = false;
     keyCheck(g_menuKeysAsked);  // with the menu open: where a held W, A, S or D gets to (a few log lines per run)
     g_menuKeysAsked = false;
     publishKeys();  // last frame's keyboard requests (pads::block)
+    publishPresses();
     nativeTick();  // before GameInput: with the native pads filtered, its pad stub only adds the throttle and brake
     giInstall();
     hidTick();
@@ -2804,7 +2954,14 @@ bool keepsPresses() {
 bool pressWanted(int vk) {
     return vk > 0 && vk < 256 && GetTickCount64() < g_pressUntil.load() && (g_pressBits[vk >> 3].load() >> (vk & 7) & 1) != 0;
 }
+
 void block(uint32_t what) {
+    // Not for the whole keyboard alone (Noclip, Freecam and Spooner Mode with the menu closed): the layer's own panel hears its
+    // keys from the same messages.
+    if ((what & kBlockMenuKeys) && keepsPresses()) {
+        what & VH_BLOCK_KEYBOARD ? addAllKeys(g_pressReq) : addMenuKeys(g_pressReq);
+        g_pressReqAny = true;
+    }
     if (!enabled()) what &= ~uint32_t(VH_BLOCK_PAD_NAV);  // settings.ini pad_input=0: neither ViceHook's block nor ours
     uint32_t vh = what & VH_BLOCK_PAD_NAV;
     if (what & VH_BLOCK_KEYBOARD) {
@@ -2830,13 +2987,18 @@ bool blockKey(int vk) {
     if (vk <= 0 || vk >= 256 || !keyFilterOn()) return false;
     g_keyReq[vk >> 3] |= BYTE(1 << (vk & 7));
     g_keyReqAny = true;
+    if (keepsPresses()) {
+        g_pressReq[vk >> 3] |= BYTE(1 << (vk & 7));
+        g_pressReqAny = true;
+    }
     return true;
 }
 
 void shutdown() {
     g_stop.store(true);  // the reader ends at its next wake-up (it holds its own reference to Kerosene.asi)
-    for (StubData* d : g_stubs) d->until = 0, d->injUntil = 0, d->zeroUntil = 0, d->zeroRUntil = 0, d->gUntil = 0, d->gkeep = ~0u, d->orUntil = 0;  // the game's own buttons and triggers again at once; the
+    g_pressUntil = 0;
     if (instance::otherCopyOwns()) return;  // another copy took the game over: the stubs and what they keep are its now
+    for (StubData* d : g_stubs) d->until = 0, d->injUntil = 0, d->zeroUntil = 0, d->zeroRUntil = 0, d->zeroTUntil = 0, d->gUntil = 0, d->gkeep = ~0u, d->orUntil = 0;  // the game's own buttons and triggers again at once; the
                                                                    // stubs stay, passing through
     for (StubData* d : g_addStubs) d->injUntil = 0;
     if (g_hid) g_hid->until = 0;
@@ -2868,6 +3030,8 @@ bool layerButtons(uint32_t* xinput) { *xinput = g_simLayerPad ? g_simLayerButton
 void keepTriggers() {}
 bool cameraPadKept() { return true; }  // the simulated game reads no pad of its own: nothing turns twice
 void tick() {}
+bool keepsPresses() { return false; }  // the simulator has no window
+bool pressWanted(int) { return false; }
 void block(uint32_t what) {  // the simulator: ViceHook's flags (no keyboard filter here, so the menu's keys are every key)
     uint32_t vh = what & (VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
     if (what & kBlockMenuKeys) vh |= VH_BLOCK_KEYBOARD;

@@ -6,6 +6,7 @@
 //   here_room.cpp        the place: walls, the floor, up from a seat
 //   here_nails.cpp       her hands
 //   here_tattoo.cpp      the parlour's goods, what is on the copy; here_tattoo_views.cpp: where on the body that is
+//   here_tattoo_remove.cpp a tattoo off again, an owned one on again, what a purchase leaves (tattoo_rules.h decides, tattoos.cpp does it)
 //   here_looks.cpp       buying a tattoo over another one
 //   here_prices.cpp      what they sell is free
 //   barber/sync_hook.cpp you stay where you are when a menu closes
@@ -38,6 +39,7 @@ uintptr_t allocation(uintptr_t ptr);
 bool typeOk(uintptr_t record);
 uintptr_t typeRecord(uintptr_t program, uint32_t index, uint64_t hash);
 uintptr_t findOfType(uintptr_t image, ScriptContext script, uint32_t index, uint64_t hash, unsigned* count,
+                     std::vector<uintptr_t>* all = nullptr, uintptr_t program = 0, bool* whole = nullptr);  // whole: everything could be read
 inline bool isOfType(uintptr_t object, uintptr_t type) { return type && (read<uint64_t>(object) & kObjectTypeMask) == type; }
 struct FunctionRef { uint32_t offset, padding; uintptr_t program; };
 inline bool vmUncertain = false;  // a call didn't come back as it should: none any more until the game is restarted
@@ -144,8 +146,15 @@ void tattooOff();
 void tattooViewAnew();
 Vector3 tattooTarget(Ped who, double now, float dt, float* yaw, float* dist);
 // ---- here_tattoo_remove.cpp
+void tattooMarks(const Ped& me, const std::vector<metaped::Worn>& before);  // worker fiber, before the menu opens: no tile says Applied for one that isn't on you
+void tattooRemoveTick(double now);  // every frame: a tattoo you wear can be taken off, an owned one goes on, the menu's clothes come off you
+bool tattooIsOff(uint32_t item, bool* justOff);  // you took it off, or another one took its place; justOff: with the cursor still on it
+uint32_t tattooUnderCursor();
 void tattooRemoveOff();
 // ---- here_looks.cpp
+bool looksReady();             // the game's calls for it go through ours. False: not on this build, or another mod has them
+void looksUnload();            // Kerosene is unloaded: what is kept goes
+bool looksBetween();           // the game is between the two steps of putting a new look on you
 void looksTick(bool session);  // replacing a tattoo: the copies of your look the game needs for it stay long enough
 // ---- here_modshop.cpp
 void modShopTick(double now);

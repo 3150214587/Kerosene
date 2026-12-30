@@ -514,7 +514,11 @@ void releaseWeather() {
     }
     g_gameHash = 0;
 }
+
+// Random Weather, every frame. Keep This Weather, Snow and a mission's own weather go first: it waits, and its time starts
+// when they let go.
 void drawWeather(double now) {
+    if (g_keep || g_snow || weatherfix::missionNow() > 0) { g_nextDraw = now + g_randomMin * 60.0; return; }
     if (now < g_nextDraw) return;
     constexpr int n = int(sizeof(kEveryday) / sizeof(kEveryday[0]));
     int k = rand() % n;
@@ -598,6 +602,7 @@ void setRain(int i) {
 
 void backToNormal() {
     g_random = false;
+    g_drawn = -1;
     if (g_snow) snowOff();
     if (g_groundSel || g_groundNow) { g_groundSel = 0; groundUpdate(); }
     tcClear();

@@ -28,7 +28,6 @@ struct ControllerSearch {
     uintptr_t controller = 0;
     bool storyOwned = false;
 };
-
 ControllerSearch findController(uintptr_t image, ScriptContext script) {
     const auto type = typeRecord(script.shared, 0x1BFF, 0x3EDA3A7ABD0045D0ull);
     if (!type) return {};
@@ -86,20 +85,13 @@ ControllerSearch findController(uintptr_t image, ScriptContext script) {
     if (!budget || readFailures || storyOwners > 1) return {};
     return {selected, storyOwners == 1};
 }
-
-
-    }
+}  // namespace
 bool wardrobeRuns(ScriptContext script) {
     if (wardrobeShown()) return true;
     const auto ctl = findController(reinterpret_cast<uintptr_t>(getGameBase()), script).controller;
     return ctl && wardrobeOn(ctl);
 }
-
-bool compatibleEntry(uintptr_t address) {
-    constexpr std::array<uint8_t, 21> prefix{0x41,0x57,0x41,0x56,0x41,0x54,0x56,0x57,0x55,0x53,
-                                            0x48,0x83,0xEC,0x30,0x48,0x8B,0x41,0x08,0x48,0x89,0xCE};
-    return read<std::array<uint8_t, 21>>(address) == prefix;
-}
+namespace {
 uintptr_t g_controller = 0, g_controllerType = 0;
 double g_opened = -1e9;
 }  // namespace
@@ -130,7 +122,7 @@ bool session() {
     return on = there() && (read<uintptr_t>(g_controller + 0x68) || read<uintptr_t>(g_controller + 0x130));
 }
 
-void open() {
+namespace {
 double g_waitSince = 0, g_waitNext = 0;  // the game keeps its wardrobe closed (a load, a mission): since when, and the next try
 void (*g_waitFor)() = nullptr;           // what is tried then
 }  // namespace
@@ -155,37 +147,57 @@ bool gameBusy(void (*again)()) {
     g_waitSince = waiting != 0 ? waiting : now, g_waitNext = now + 0.5, g_waitFor = again;
     return true;
 }
+namespace {
+bool mayOpen(ScriptContext* scriptOut, ControllerSearch* searchOut) {  // false: it was said why
     const auto me = game::me();
-    if (vmUncertain) return util::notify("Wardrobe Anywhere: restart the game before retrying");
+    const auto no = [](const char* why, const char* more = "") { return util::notify(why, more), false; };
+    if (vmUncertain) return no("Wardrobe Anywhere: restart the game before retrying");
     const auto image = reinterpret_cast<uintptr_t>(getGameBase());
-        return util::notify("Wardrobe Anywhere: unsupported game build");
     if (menuOpen()) return no("%s", "A menu is already open");
     if (!scriptCallReady())
+        return no("Wardrobe Anywhere: unsupported game build");
     if (!game::exists(me) || game::basePed() != me || game::exists(game::vehicle()))
-        return util::notify("Wardrobe Anywhere: use Jason or Lucia on foot in free roam");
+        return no("Wardrobe Anywhere: use Jason or Lucia on foot in free roam");
     // Reuse the existing, known-native guard for death, character switching, fading and vehicles.
     // No reliable mission-state check is known here; use this experimental action in free roam only.
     // 0.14.1: says why (a loading screen, a switch...), as the Model Changer does, not only "wait"
     if (const char* why = game::npcSwitchBlocked())
-        return util::notify("Wardrobe Anywhere: %s", i18n::tr(why).c_str());
+        return no("Wardrobe Anywhere: %s", i18n::tr(why).c_str());
     const auto character = uint32_t(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
     if (character != kJason && character != kLucia)
-        return util::notify("Wardrobe Anywhere: use Jason or Lucia on foot in free roam");
+        return no("Wardrobe Anywhere: use Jason or Lucia on foot in free roam");
     const auto storyPed = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(character));
     if (!game::exists(storyPed) || storyPed != me)
-        return util::notify("Wardrobe Anywhere: the story character is not ready");
+        return no("Wardrobe Anywhere: the story character is not ready");
     // 0.15.0: it can save what they wear, and that must not be an addon's
     undo::playerDresses();
-    if (!undo::ownLook()) return util::notify("Wardrobe Anywhere: your own clothes are coming back on first. Try again in a moment");
+    if (!undo::ownLook()) return no("Wardrobe Anywhere: your own clothes are coming back on first. Try again in a moment");
     const auto script = currentStoryScript();
-    if (!script.shared) return util::notify("Wardrobe Anywhere: the story script is not ready");
+    if (!script.shared) return no("Wardrobe Anywhere: the story script is not ready");
     const auto search = findController(image, script);
-    auto controller = search.controller;
+    const auto controller = search.controller;
     if (!controller)
-        return util::notify("Wardrobe Anywhere: the wardrobe controller is not ready");
+        return no("Wardrobe Anywhere: the wardrobe controller is not ready");
     if (read<uintptr_t>(controller + 0x68) || read<uintptr_t>(controller + 0x130))
-        return util::notify("Wardrobe Anywhere: a wardrobe session is already active");
-
+        return no("Wardrobe Anywhere: a wardrobe session is already active");
+    *scriptOut = script;
+    *searchOut = search;
+    return true;
+}
+}  // namespace
+bool canOpen() {  // before Clothes Anywhere puts anything in the wardrobe
+    ScriptContext script;
+    ControllerSearch search;
+    return mayOpen(&script, &search);
+}
+void open() {
+    ScriptContext script;
+    ControllerSearch search;
+    if (!mayOpen(&script, &search)) return;
+    const auto me = game::me();
+    const auto image = reinterpret_cast<uintptr_t>(getGameBase());
+    const auto character = uint32_t(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
+    auto controller = search.controller;
     if (gameBusy(open)) return;
     if (standFirst(me, open)) return;
     hereCamEnd();
@@ -240,6 +252,12 @@ bool standFirst(Ped, void (*)()) { return false; }
 void open() { util::notify("Wardrobe Anywhere: unsupported game build"); }
 bool gameBusy(void (*)()) { return false; }
 bool session() { return false; }
+bool canOpen() { return true; }
+bool g_testBusy = false;
+bool menuOpen() { return g_testBusy; }
+bool hereBusy() { return g_testBusy; }
+void testBusy(bool on) { g_testBusy = on; }
+Ped menuCopy() { return Ped{}; }
 void hereTick(double) {}
 void hereOpen(uint64_t) {}
 void modShopHere() {}

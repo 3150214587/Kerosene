@@ -1,3 +1,4 @@
+// Kerosene - the game's script machine, for the Here menus, Wardrobe Anywhere and Make It My Personal Vehicle: the story script and the shared program it runs, objects of
 // a type in the script heap, a function called on the story's thread, numbers in the shared program's code changed for a while.
 // Xbox Series 1.0.2.1 only; every place is checked before it is touched.
 #include "here.h"
@@ -62,6 +63,7 @@ bool typeOk(uintptr_t rec) {  // a type's record of any program
     return prog > 0x10000 && typeRecord(prog, read<uint32_t>(rec + 0x1C), read<uint64_t>(rec + 0x10)) == rec;
 }
 uintptr_t findOfType(uintptr_t image, ScriptContext script, uint32_t index, uint64_t hash, unsigned* count,
+                     std::vector<uintptr_t>* all, uintptr_t program, bool* whole) {
     const auto type = typeRecord(program ? program : script.shared, index, hash);
     *count = 0;
     if (!type) return 0;
@@ -70,6 +72,7 @@ uintptr_t findOfType(uintptr_t image, ScriptContext script, uint32_t index, uint
     std::vector<uint64_t> block(32768);
     uintptr_t found = 0;
     size_t budget = 64 * 1024 * 1024;
+    bool unread = false;
     for (const auto heap : {oldHeap, youngHeap == oldHeap ? uintptr_t(0) : youngHeap}) {
         if (!heap) continue;
         MEMORY_BASIC_INFORMATION region{};
@@ -88,15 +91,21 @@ uintptr_t findOfType(uintptr_t image, ScriptContext script, uint32_t index, uint
                                 ++*count;
                                 found = cursor + i * sizeof(uint64_t);
                                 if (all && all->size() < 64) all->push_back(found);
+                            }
+                    } else unread = true;
                     cursor += amount;
                     budget -= amount;
                 }
             }
             cursor = end;
+        }
+    }
+    if (whole) *whole = budget && !unread;
     return found;
 }
 bool callOnStoryScript(ScriptContext context, FunctionRef* function,
                        uint32_t count, const uint64_t* arguments, uint32_t returns, uint64_t* result) {
+    if (vmUncertain) return false;
     auto* state = reinterpret_cast<uint8_t*>(context.thread + 0x10);
     volatile uint8_t previous = 0;
     volatile bool saved = false;

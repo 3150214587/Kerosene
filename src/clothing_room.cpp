@@ -2,7 +2,39 @@
 // The game keeps every owned piece of clothing, both leads' together, in one pool of 5,700 (CClothingItem in its data/gameconfig).
 // What doesn't fit is dropped without a word. The pool is made once, before a save loads: here its size is ours instead of the
 // configured one. Its handles count to 131,071 and an entry is 0x58 bytes, so 30,000 of them take 2.7 MB.
+// 0.15.5: only with Wardrobe > Anywhere Options > Room for More Clothes on (clothing_options.h says why).
 #include "kerosene.h"
+#include "clothing_options.h"
+
+namespace clothingRoom {
+namespace {
+std::wstring optionsPath() { return util::dataDir() + L"clothing_options.ini"; }
+clothingOptions::Options& options() {
+    static clothingOptions::Options o = clothingOptions::parse(util::readLines(optionsPath()));
+    return o;
+}
+void optionsKeep() {
+    if (!util::writeFile(optionsPath(), clothingOptions::format(options()))) util::log("%s", "clothing room: clothing_options.ini can't be written");
+}
+}  // namespace
+bool moreRoom() { return options().moreRoom; }
+bool passersBy() { return options().passersBy; }
+void setMoreRoom(bool on) {
+    options().moreRoom = on;
+    if (!on) options().ownedMost = 0;  // the player was told: no warning at each start from then on
+    optionsKeep();
+}
+void setPassersBy(bool on) { options().passersBy = on; optionsKeep(); }
+int ownedMost() { return options().ownedMost; }
+void ownedSeen(int n) {
+    if (!clothingOptions::noted(options(), n)) return;
+    options().ownedMost = n;
+    optionsKeep();
+}
+int left(int owned) { return clothingOptions::left(int(size()), owned); }
+bool mayHaveLost() { return clothingOptions::mayHaveLost(int(size()), options().ownedMost); }
+}  // namespace clothingRoom
+
 #ifdef _MSC_VER
 #include <windows.h>
 
@@ -53,6 +85,7 @@ uint32_t size() {
     return n;
 }
 void raise() {  // DLL attach: no natives, no game calls
+    if (getGameVersion() != kBuild || !moreRoom()) return;
     const auto image = reinterpret_cast<uintptr_t>(getGameBase());
     if (const uint32_t n = size()) return util::log("clothing room: the pool is there already, %u pieces", n);
     memcpy(&g_was, kWas, 8);

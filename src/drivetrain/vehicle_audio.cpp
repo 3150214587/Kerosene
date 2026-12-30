@@ -326,6 +326,7 @@ void lifetime() {
                 break;
             }
         }
+        if (!ok) {
             std::vector<SafetyHookMid*> in;
             for (auto& f : fx)
                 in.push_back(&f);

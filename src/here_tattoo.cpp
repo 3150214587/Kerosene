@@ -1,8 +1,13 @@
 // Kerosene - Tattoo Anywhere: the tattoo parlour's menu (tattoos, piercings, grillz) where you stand.
 #include "here_tattoo_views.h"
+#include "tattoo_rules.h"
+#include "tattoos.h"
+
 #if defined(_WIN32) && defined(_MSC_VER)
 #include <algorithm>
 #include <cstring>
+#include <iterator>
+#include <map>
 #include <set>
 
 namespace nativeWardrobe {
@@ -86,13 +91,44 @@ void grillTab() {
 // the next page. What the copy has shown, you wear and it lacks goes back on, unless it is trying something on.
 std::set<uint32_t> g_tatShown;  // what came onto the copy since the menu opened
 double g_tatShort = 0;          // the copy lacks one of yours since
+double g_tatQuick = 0;          // looked at every frame or two until then: a new look is being put on
+std::map<uint32_t, tattoorules::Tries> g_offTries;
+// And what isn't to be there comes off it: the menu's own clothes, and a tattoo you took off that came back with that first look.
+void copyOff(Ped copy, uint32_t item, const char* what, double now) {
+    tattoorules::Tries& t = g_offTries[item];
+    if (!t.go(now)) return;
+    std::string why;
+    const bool sent = metaped::removeItem(copy, item, &why);
+    if (t.n == 1 || t.last() || !sent)
+        util::log("Tattoo Anywhere: %08X (%s) off the copy, try %d: %s", item, what, t.n, sent ? "asked" : why.c_str());
+}
+void copyKeeps(Ped copy, const std::vector<metaped::Worn>& worn, double now) {
     std::vector<metaped::Worn> mine;
     if (copy == game::me() || !metaped::worn(game::me(), &mine) || mine.empty()) return;
+    std::set<uint32_t> on;
+    std::vector<tattoorules::OnCopy> there;
+    const std::vector<uint32_t> extras = wardrobe::shopExtras(worn);
+    for (const uint32_t i : extras) copyOff(copy, i, "the menu's clothes", now);
+    const uint32_t under = tattooUnderCursor();
+    for (const auto& x : worn) {
+        if (!x.item) continue;
+        on.insert(x.item);
+        bool justOff = false, off = false;
+        if (tattoos::bodyArt(x.cat) && tattooIsOff(x.item, &justOff)) {
+            const bool yours = std::any_of(mine.begin(), mine.end(), [&x](const metaped::Worn& y) { return y.item == x.item; });
+            off = tattoorules::offCopy(x.item, true, yours, under, justOff ? x.item : 0);
+            if (off) copyOff(copy, x.item, "you took it off", now);
+        }
+        there.push_back({x.item, metaped::covers(x.cat), off});
+    }
+    for (auto it = g_offTries.begin(); it != g_offTries.end();) it = on.count(it->first) || !it->second.over(now) ? std::next(it) : g_offTries.erase(it);  // (not as soon as it's gone: it can come back each time)
     std::vector<metaped::Worn> lacks;
     std::set<uint32_t> own;
     for (const auto& x : mine) {
         own.insert(x.item);
         if (x.item && g_tatShown.count(x.item) && !on.count(x.item) && !metaped::covers(x.cat)) lacks.push_back(x);
+    }
+    if (lacks.empty() || tattoorules::trying(there, g_tatShown, own)) { g_tatShort = 0; return; }
     if (g_tatShort <= 0) g_tatShort = now;
     if (now - g_tatShort < 0.2) return;
     g_tatShort = now + 1.0;  // (the next try, should it not hold)
@@ -113,6 +149,8 @@ void tattooTick(double now) {
     grillTab();
     tattooRemoveTick(now);
     if (now < g_tatNext) return;
+    if (looksBetween()) g_tatQuick = now + 2.0;
+    g_tatNext = now + (now < g_tatQuick ? 0.03 : 0.1);
     const Ped copy = hereShown(now);  // or you, when the menu shows you yourself
     if (copy == game::me() && !ENTITY::IS_ENTITY_VISIBLE(copy)) return;
     std::vector<metaped::Worn> w;
@@ -142,6 +180,8 @@ void tattooOff() {
     g_tatNew = true;
     g_tatOn.clear();
     g_tatShown.clear();
+    g_tatShort = g_tatQuick = 0;
+    g_offTries.clear();
     g_tatNext = g_tatPoseNext = g_grillMute = 0;
     g_tatPose = g_tatPosed = {};
     g_tatPosedOn = g_double = Ped{};

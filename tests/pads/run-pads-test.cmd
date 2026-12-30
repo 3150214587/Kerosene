@@ -51,6 +51,8 @@ set "RC=%ERRORLEVEL%"
 if "%~1"=="" (
   "%OUT%\pads_test.exe" native
   if errorlevel 1 set "RC=1"
+  if not errorlevel 0 set "RC=1"
+)
 echo.
 if "%~1"=="" (if "%RC%"=="0" (echo All pad tests passed.) else (echo Pad tests failed: %RC%.))
 

@@ -6,6 +6,7 @@
 #include "drivetrain.h"
 #include "undo.h"
 #include "vhx.h"
+#include "fulltest.h"
 
 #include <chrono>
 
@@ -247,6 +248,7 @@ void uiMain() {
         last = now;
         if (!instance::heartbeat(now)) {  // another copy took this game over: stand by until it's ours again
             mtimers::off(true);  // nothing here ends the pause any more, and the other copy can't put its own hooks in
+            world::clockOff();
             instance::waitForTurn();
             last = util::now();
             continue;
@@ -318,6 +320,9 @@ void uiMain() {
             PERF("firstperson::tick", firstperson::tick(now));
             PERF("selftest::tick", selftest::tick(now));
             PERF("lab::tick", lab::tick(now));
+#ifdef KEROSENE_FULLTEST
+            PERF("fulltest::tick", fulltest::tick(now));  // the 64-piece test: lab builds only
+#endif
             PERF("bodyshape::tick", bodyshape::tick(now));
             PERF("keroradio::tick", keroradio::tick(now));  // KERO Radio (0.15.0)
             PERF("undo::tick", undo::tick(now));  // 0.15.0: before the addons, so they find what's gone already dropped
@@ -325,6 +330,9 @@ void uiMain() {
             PERF("npc::drawHud", npc::drawHud());
             PERF("freecam::drawHud", freecam::drawHud());
             PERF("noclip::drawHud", noclip::drawHud());
+#ifdef KEROSENE_FULLTEST
+            fulltest::drawHud();
+#endif
             PERF("spooner::drawHud", spooner::drawHud());
             PERF("visuals::draw", visuals::draw());
             PERF("aimassist::draw", aimassist::draw());
@@ -335,6 +343,7 @@ void uiMain() {
             wine::frame(now, ui::takeDrew());  // Gamescope: the overlay's last picture cleared (#38)
             perf::frameEnd(now);
         } else {
+            metaped::askedTick(now);  // 0.15.5 (#551): the last pieces asked for are given back
             undo::tick(now);  // 0.15.0: what the unloading couldn't undo at once (a marker the game kept); then it's one check
         }
         WAIT(0);

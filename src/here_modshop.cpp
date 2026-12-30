@@ -74,12 +74,22 @@ bool vccTakeOver(ScriptContext script, double now) {
     vccState(Vcc(was.state), now);
     util::log("Mod Shop Anywhere: goes on after the reload (state %u)", was.state);
     return true;
+}
+Vehicle g_vccAsked{};  // the one the row was pressed in
+// You aren't at its wheel any more, or the game needs you elsewhere.
+bool carLost(const Vehicle& v) {
+    const Ped me = game::me();
+    return !game::exists(v) || !game::exists(me) || ENTITY::IS_ENTITY_DEAD(me) || VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) != me ||
+           STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || weatherfix::missionOn();
+}
 bool vccCall(uint32_t at, uint64_t* r) {
     return g_vccCtl && callShared(at, {g_vccCtl}, r ? 1 : 0, r);
 }
 bool vccStart(uintptr_t image, ScriptContext script, uintptr_t ctl) {
     const Vehicle v = game::vehicle();
     // looked at again: up to 5 s have gone by since the row was pressed
+    if (!(v == g_vccAsked) || carLost(v) || ENTITY::GET_ENTITY_SPEED(v) > 1.f) return util::log("Mod Shop Anywhere: the vehicle moved, or it's another one now"), false;
+    if (!vccEnlist(image, script, ctl)) return false;
     g_vccCtl = ctl;
     g_vccCar = v;
     g_modShopLoad.on(script.shared);
@@ -118,9 +128,13 @@ void modShopHere() {
         if (vmUncertain) return util::notify("Mod Shop Anywhere is off after an error: restart the game");
         if (!script.shared) return util::notify("Not possible right now");
         if (!game::exists(game::vehicle())) return util::notify("Get in a vehicle first");
+        if (vpresets::unmoddable(game::vehicle())) return util::notify("This vehicle can't be modded");
         if (VEHICLE::GET_PED_IN_VEHICLE_SEAT(game::vehicle(), -1) != game::me()) return util::notify("Get in the driver's seat first");
         if (ENTITY::GET_ENTITY_SPEED(game::vehicle()) > 1.f) return util::notify("Stop the vehicle first");
+        if (weatherfix::missionNow() == 1) return util::notify("Mod Shop Anywhere: not in a mission or activity");
+        if (!npcClothes::alone()) return util::notify("One moment, Kerosene was just reloaded. Try again in a few seconds");
         if (!vccReady(image, script)) return util::notify("Mod Shop Anywhere doesn't work here");
+        g_vccAsked = game::vehicle();
         vccState(Vcc::Made, now);
     });
 }
@@ -134,6 +148,21 @@ void modShopTick(double now) {
     const auto image = reinterpret_cast<uintptr_t>(getGameBase());
     const auto script = currentStoryScript();
     const double t = now - g_vccSince;
+    if (!script.shared || vmUncertain) {
+        if (vmUncertain) util::notify("Mod Shop Anywhere is off after an error: restart the game");
+        vccGiveBack();
+        return vccState(Vcc::Off, now);
+    }
+    static double s_lost = 0;  // for a moment only it can be a glitch
+    if (!(g_vcc == Vcc::Started || g_vcc == Vcc::Open) || !carLost(g_vccCar)) s_lost = 0;
+    else if (s_lost == 0) s_lost = now;
+    else if (now - s_lost > 0.5) {
+        s_lost = 0;
+        util::log("%s", "Mod Shop Anywhere: you aren't at the wheel any more, or a mission started: closed");
+        vccValuesAnew();
+        g_vccOwed = 2;
+        return vccState(Vcc::Leaving, now);
+    }
     // false: the queue is full, so the step stays as it is and comes again next frame (a job runs in the worker's turn, never in here)
     auto post = [](void (*job)()) { return jobs::post("Mod Shop Anywhere", [job] { job(); g_vccBusy = false; }) && (g_vccBusy = true); };
     const auto menu = g_vccCtl ? read<uintptr_t>(g_vccCtl + 0x148) : 0;
@@ -172,6 +201,12 @@ void modShopTick(double now) {
         return vccState(Vcc::Leaving, now);
     case Vcc::Leaving:
         if (g_vccOwed > 0) {  // noted only once it was said: a reload in between says it again
+            post([] {
+                static int s_failed = 0;  // a call that didn't go through is made again, a few times
+                const bool said = vccCall(0x3BD839, nullptr);
+                util::log("Mod Shop Anywhere: done %d", said);
+                if (!said && ++s_failed < 5) return;
+                s_failed = 0;
                 --g_vccOwed;
                 if (VccNote* n = vccNote()) n->owed = g_vccOwed;
             });

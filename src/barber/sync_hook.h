@@ -10,5 +10,6 @@ namespace barberSync {
 bool install(uintptr_t gameBase);  // once; false when the hook can't be placed
 void arm(uint64_t playerEntity);   // the next far target of this entity is replaced, once
 void disarm();
+void remove();                     // Kerosene unloaded: the game's own again
 bool takeReplaced();               // true once after the hook replaced a target
 }

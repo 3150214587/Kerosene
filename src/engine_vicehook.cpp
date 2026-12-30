@@ -204,6 +204,8 @@ bool waypoint(Vec3* out) {
     if (!HUD::IS_WAYPOINT_ACTIVE()) return false;  // the pair Teleport to Waypoint uses (tested in game)
     *out = toVec3(MAP::_GET_WAYPOINT_COORDS());
     return true;
+}
+
 // Only slot zero belongs to the player's map pin. Reacquire it on each read: the game can replace
 // the route as well as trim points from its start. Never follow the fallback table on an unknown build.
 std::vector<Vec3> waypointRoute(Vec3 pin) {
@@ -237,6 +239,11 @@ std::vector<Vec3> waypointRoute(Vec3 pin) {
     for (const auto& p : a) {
         if (!(std::abs(p.x) < 64000.f && std::abs(p.y) < 64000.f && std::abs(p.z) < 64000.f)) return {};
         route.push_back(toVec3(p));
+    }
+    // The way it's stored isn't relied on: the end by the waypoint is the end, and you're by the other one.
+    const Vec3 at = toVec3(game::coords(game::me()));
+    if (dist2d(route.back(), pin) > 60.f && dist2d(route.front(), pin) < dist2d(route.back(), pin) && dist2d(route.back(), at) < dist2d(route.front(), at))
+        std::reverse(route.begin(), route.end());
     return route;
 }
 void clock(int* h, int* m) {

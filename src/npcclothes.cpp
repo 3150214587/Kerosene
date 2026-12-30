@@ -24,6 +24,8 @@
 #include "kitfiles.h"
 #include "ttpf.h"
 #include "npcclothes/kit_hook.h"
+#include "npcclothes/leaving.h"
+
 namespace npcClothes {
 namespace {
 constexpr int kBuild = 1794606036;
@@ -37,6 +39,9 @@ constexpr uint32_t kTypes[] = {0x655B780, 0x655B7A0, 0x655B740, 0x655B820, 0x655
 std::vector<Piece> g_pieces;
 std::vector<Piece> g_sorted;  // by item
 std::atomic<int> g_state{0};     // 0 not yet, 1 in the game's tables, -1 off
+Leaving g_leaving;
+std::atomic<bool>& g_stop = g_leaving.stop;
+
 template <typename T> bool peek(uintptr_t at, T& v) {
     return at && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(at), &v, sizeof v, nullptr);
 }
@@ -119,6 +124,8 @@ bool load(const std::vector<uint8_t>& file) {
             keys.insert(n[0]);
         }
         fine = fine && kitHook::addTexts(reinterpret_cast<uintptr_t>(getGameBase()), list, int(h[7]));
+        util::log("npcclothes: %u names of their own%s (the text lookup: %s)", h[7], fine ? "" : " couldn't be put in", kitHook::textState());
+        if (!fine)
             for (Piece& p : g_pieces) {
                 if (keys.count(p.nameText)) p.nameText = 0;
                 if (keys.count(p.colourText)) p.colourText = 0;
@@ -304,6 +311,11 @@ int swatches(uintptr_t image, HMODULE self) {
 }
 // After a reload the copy before this one takes its hooks out only when it's unloaded, up to seconds later, and would take ours out
 // with them: this one waits for that, however long it takes. The event is there as long as a copy has hooks in.
+std::atomic<HANDLE> g_here{nullptr};
+void takeOut() {  // the next copy starts at once
+    kitHook::remove();
+    if (const HANDLE h = g_here.exchange(nullptr)) CloseHandle(h);
+}
 void waitForLast() {
     wchar_t name[48];
     swprintf_s(name, L"Kerosene.npcclothes.%lu", GetCurrentProcessId());
@@ -334,6 +346,11 @@ void waitForLast() {
 DWORD WINAPI worker(void* self) {
     waitForLast();
     const auto image = reinterpret_cast<uintptr_t>(getGameBase());
+    if (!clothingRoom::passersBy()) {  // off: nothing of it goes into the game. (The turn is taken all the same: the other Here menus go by it)
+        util::log("%s", "npcclothes: off (Wardrobe > Anywhere Options)");
+        if (g_leaving.over()) takeOut();
+        FreeLibraryAndExitThread(static_cast<HMODULE>(self), 0);
+    }
     int state = -1;
     const std::vector<uint8_t> file = contents(static_cast<HMODULE>(self));
     const DWORD t0 = GetTickCount();
@@ -369,6 +386,11 @@ DWORD WINAPI worker(void* self) {
         const int n = swatches(image, static_cast<HMODULE>(self));
         if (n >= 0 || i == 600) {
             util::log("npcclothes: %d colour tiles", n);
+            break;
+        }
+        Sleep(100);
+    }
+    if (g_leaving.over()) takeOut();
     FreeLibraryAndExitThread(static_cast<HMODULE>(self), 0);
 }
 }  // namespace
@@ -379,9 +401,13 @@ void start() {
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&start), &self)) return;
     if (HANDLE h = CreateThread(nullptr, 0, worker, self, 0, nullptr)) CloseHandle(h);
     else FreeLibrary(self);
+}
+void stop() { if (g_leaving.asked()) takeOut(); }
 bool alone() { return g_here != nullptr; }
 void shutdown() {
     g_stop = true;
+    takeOut();
+}
 bool ready() { return g_state == 1; }
 bool failed() { return g_state == -1 && !g_stop; }
 const std::vector<Piece>& pieces() {

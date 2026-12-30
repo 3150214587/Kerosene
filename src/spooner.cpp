@@ -125,7 +125,7 @@ bool larpHasMouse(HWND h) {
     RECT r;
     if (!GetClipCursor(&r)) return true;
     if (r.right - r.left <= 4 && r.bottom - r.top <= 4) return true;
-    if (ui::layer() != ui::Layer::Vodka) return false;
+    if (ui::layer() != ui::Layer::Vodka && !ui::underShadderNative()) return false;  // SHADDER Native: Tequila's engine (0.15.5)
     RECT client;
     if (!GetClientRect(h, &client)) return false;
     POINT tl{client.left, client.top}, br{client.right, client.bottom};

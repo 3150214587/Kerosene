@@ -1,6 +1,7 @@
 // The source of kNatCode in src/pads.cpp (the native pads). It is compiled by itself, position independent, and its bytes
 // are kept in pads.cpp; tests\pads\pads_test.cpp runs those bytes.
 //   clang-cl /nologo /c /O1 /GS- /Gy /Oi- native_stub.c     then the bytes of the function (no relocations allowed)
+// The bytes there are from Visual Studio 2022's own clang-cl, 19.1.5.
 // It stands in the pad objects' table in the place of their update, runs on the game's input thread and must outlive
 // Kerosene.asi (a thread can still be in it when that's unloaded), so it calls nothing but what its data block points at.
 // 0x1122334455667788 is where that block's address goes.
@@ -35,6 +36,7 @@ typedef struct {
     volatile u64 zeroUntil, zeroRUntil;
     volatile u32 gkeep, orBits;
     volatile u64 orUntil, gUntil;
+    volatile u64 zeroTUntil;
     // The native pads' own.
     volatile u64 seenAt;    // +96  when a pad object with a pad was last updated
     u8* volatile active;    // +104 the pad object any button was last down on
@@ -92,6 +94,7 @@ void natUpdate(u8* pad) {
     }
     p->used |= combo;
     p->passed &= ~combo;  // whoever let it through: that can be the copy of Kerosene before this one
+    asked = add;  // a tap that is being handed on goes on to its end, also when the button is pressed again for a combo
     add &= ~p->used;
     ended = 0;
     for (n = 2; n < 16; ++n) {
@@ -131,4 +134,5 @@ void natUpdate(u8* pad) {
     if (is != was) PRESSED(pad) = BUTTONS(pad) = is;
     if (now < d->zeroUntil) VALUE(pad, 0) = VALUE(pad, 1) = STICK(pad, 0) = STICK(pad, 1) = 0;
     if (now < d->zeroRUntil) STICK(pad, 2) = STICK(pad, 3) = 0;
+    if (now < d->zeroTUntil) VALUE(pad, 0) = VALUE(pad, 1) = 0;
 }
