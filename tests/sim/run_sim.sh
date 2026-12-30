@@ -39,6 +39,7 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vehshop_stock_test.cpp -o "$shop_tes
 tap_test=$(mktemp)
 trap 'rm -f -- "$tap_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../tap_rescue_test.cpp -o "$tap_test" && "$tap_test"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../body_hold_test.cpp -o "$hold_test" && "$hold_test"
 )
 # A number row's Left, Right and Enter with any range an addon gives it (0.15.0).
 (

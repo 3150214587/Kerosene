@@ -47,6 +47,7 @@
 //     session and says so;
 //   - nothing is written while every slider is at its start; Unload Kerosene puts the character's own body back.
 #include "kerosene.h"
+#include "body_hold.h"
 #include "body_parts.h"
 #include "bodyshape.h"
 #include "undo.h"
@@ -1584,6 +1585,13 @@ void applyBody(uintptr_t ped, const Shape& sh, double now) {
     if (other * 2 <= put.size()) return;
     for (const auto& w : want) g_letGo.insert(w.first);
     sayHeld(other, now);
+// What the ped is made of, as one number: its value store, its skeleton and its pieces. A load, a switch or other clothes
+    uint64_t h = 1469598103934665603ull;
+    if (openSkel(ped, s)) add(s.obj), add(uint64_t(s.n));
+    std::vector<metaped::Component> pieces;
+    if (metaped::look(game::me(), &pieces, nullptr))
+bool writeAgain(uintptr_t ped, double now) {
+    if (!g_again.look(now)) return false;
 }
 
 // The pose features (face, bounce, fit, standing): bound again when a value changed, and once a second if the
@@ -1805,8 +1813,8 @@ void tick(double now) {
         }
         if (ped == g_ped && g_pedWho >= 0 && g_sizeWritten && g_s[g_pedWho].own > 0) sizeSet(ped, g_s[g_pedWho].own - 1.f);
         g_written.clear();
-        g_fights.clear();
-        g_letGo.clear();
+        g_held.clear();
+        g_again.reset();
         g_sizeWritten = false;
         g_ped = ped, g_pedWho = who;
         g_boundSkel = 0;
@@ -1830,10 +1838,9 @@ void tick(double now) {
         }
     }
     if (g_bodyDirty) {  // a slider moved: controls the game took back are tried again
-        g_letGo.clear();
-        g_fights.clear();
     }
-    if ((anyBody(sh) && g_baseRead) || !g_written.empty()) applyBody(ped, sh, now);
+    const bool again = anyActive(sh) && writeAgain(ped, now);
+    if ((anyBody(sh) && g_baseRead) || !g_held.written.empty()) applyBody(ped, sh, now);
     // size: held every frame (the game puts its own back); back to the character's own once. Not before the
     // character's own size is known (it's the floor).
     const float own = sh.own > 0 ? sh.own : 1.f;
@@ -1845,7 +1852,7 @@ void tick(double now) {
         sizeSet(ped, own - 1.f);
         g_sizeWritten = false;
     }
-    const bool changed = g_bodyDirty || g_faceDirty || g_fitDirty || g_bounceDirty;
+    const bool changed = again || g_bodyDirty || g_faceDirty || g_fitDirty || g_bounceDirty;
     g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = false;
     applyPose(ped, sh, now, changed);
 #else
