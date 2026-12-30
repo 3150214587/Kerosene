@@ -244,6 +244,86 @@ int clearGhosts(const Ped& p, uint32_t w) {
     return removed;
 }
 
+// ---- Guns a save keeps (0.15.5, #432 by esurfing-BYG, who found this way and tried it in game) ----------------------
+// The game's give puts a gun on the body only (slot 1D2757A5): put away or loaded, it's gone with its parts, and with
+// one of the same sort in the locker you got a second, plain one. So a gun for Jason or Lucia goes the way the game's own
+// go: one record in the locker's own slot (7A78C04D, booked as Customize Weapons books a part), then that very record is
+// asked for, with the request the game's locker and trunk screens send (gun_locker.h; the code read in 1.0.2.1:
+// research/weapons/NOTES.md). A gun they own but don't carry is that same record, so theirs comes out, parts and all.
+// Never on a guess: only the lead you are, in their own body, with their own locker found for sure; not in a mission's
+// inventory. A gun that's on the body only (the story lent it, they picked it up) stays what it is.
+// That record onto the body: asked for once. Worker fiber.
+bool takeOut(const Ped& p, const MyLocker& l, uint32_t w, const gunlocker::Record& r) {
+    if (!makeRoom(p, l, w) || !stillMine(p, l)) return false;
+    askLocker(p, l.inv, r.guid, gunlocker::Request::kTakeOut);
+    const bool out = waitFor(60, [&] { return carried(p, w); });
+    util::log("give weapon %08X: %016llX%016llX asked for from the locker (slot %08X): %s", w, (unsigned long long)r.guid[0],
+              (unsigned long long)r.guid[1], r.slot, out ? "out" : "the game didn't take it out");
+    return out;
+}
+Kept keepGun(const Ped& p, uint32_t w, Keep how, bool* fresh = nullptr) {
+    MyLocker l;
+    if (how == Keep::No || !myLocker(p, &l)) return Kept::NoWay;
+    LockerRecords have = recordsIn(l.inv, l.guid, w);
+    size_t which = 0;
+    gunlocker::Do next = gunlocker::plan(have, carried(p, w), &which);
+    if (next == gunlocker::Do::Clear) {
+        if (clearGhosts(p, w, have) == 0 || !stillMine(p, l)) return Kept::NoWay;
+        have = recordsIn(l.inv, l.guid, w);
+        next = gunlocker::plan(have, carried(p, w), &which);
+        if (next != gunlocker::Do::Add) return Kept::NoWay;
+    }
+    if (next == gunlocker::Do::Nothing) {
+        const auto in = [&](uint32_t a, uint32_t b) { return std::any_of(have.begin(), have.end(), [&](const gunlocker::Record& r) { return r.slot == a || r.slot == b; }); };
+        if (keepable(w) && in(gunlocker::kOnBody, gunlocker::kOnBody2)) return Kept::OnBody;
+        return in(gunlocker::kTheirs, gunlocker::kTheirs) ? Kept::Yes : Kept::NoWay;
+    }
+    if (next == gunlocker::Do::Take) {
+        const bool theirs = have[which].slot == gunlocker::kTheirs;
+        if (takeOut(p, l, w, have[which])) return theirs ? Kept::Yes : keepable(w) ? Kept::OnBody : Kept::NoWay;
+        return theirs && !throwable(w) ? Kept::InLocker : Kept::NoWay;
+    }
+    if (how != Keep::Yes || g_addOff || !keepable(w)) return Kept::NoWay;
+    int offered = 0;
+    int r = wallet::addItemTo(p, w, l.guid, gunlocker::kTheirs, &offered);
+    if (r == -3 && wmods::simFit) r = wmods::simFit(w, l.guid, gunlocker::kTheirs) ? 0 : 5;
+    have.clear();
+    // A fault says nothing about whether it was booked, so that's waited for too.
+    if (r == 0 || r == 4) waitFor(120, [&] { return !stillMine(p, l) || !(have = recordsIn(l.inv, l.guid, w)).empty(); });
+    if (!stillMine(p, l)) {
+        util::log("give weapon %08X: you're someone else now; stopped", w);
+        return Kept::InLocker;
+    }
+    if (have.empty()) {
+        if (r != 1 && r != 5 && r != 6 && ++g_addLost >= 2) g_addOff = true;  // 1: nothing was asked for (not ready, or #454's emptied inventory)
+        util::log("give weapon %08X: not in the weapon locker (booking %d, %d slots offered)%s: on the body only, so a save doesn't keep it", w, r,
+                  offered, g_addOff ? "; no more go in this session" : "");
+        return Kept::NoWay;
+    }
+    util::log("give weapon %08X: in the weapon locker of %s now (%zu of them, slot %08X)", w, l.who ? "Jason" : "Lucia", have.size(), have[0].slot);
+    if (fresh) *fresh = true;
+    if (have.size() != 1 || have[0].slot != gunlocker::kTheirs) return Kept::InLocker;
+    if (takeOut(p, l, w, have[0])) return g_addLost = 0, Kept::Yes;
+    if (++g_addLost >= 2) g_addOff = true;
+    return Kept::InLocker;
+}
+// After it's in hand: the very record from the locker, all 16 bytes, not another copy. Worker fiber.
+void holdTheirs(const Ped& p, uint32_t w) {
+    for (int i = 0; i < 30 && currentWeapon(p) != w; ++i) WAIT(0);
+    MyLocker l;
+    if (currentWeapon(p) != w || !myLocker(p, &l)) return;
+    const LockerRecords have = recordsIn(l.inv, l.guid, w);
+    const auto theirs = std::find_if(have.begin(), have.end(), [](const gunlocker::Record& r) { return r.slot == gunlocker::kTheirs; });
+    uint64_t held[2];
+    if (theirs == have.end() || !heldGuid(p, held)) return;
+    const bool same = std::any_of(have.begin(), have.end(), [&](const gunlocker::Record& r) {
+        return r.slot == gunlocker::kTheirs && r.guid[0] == held[0] && r.guid[1] == held[1]; });
+    util::log("give weapon %08X: in hand %016llX%016llX, %s the locker's; %zu of them", w, (unsigned long long)held[0], (unsigned long long)held[1],
+              same ? "which is" : "NOT", have.size());
+    if (same) return;
+    alignas(16) uint64_t g[4] = {theirs->guid[0], theirs->guid[1], 0, 0};
+    vh::invoke<uint64_t>(0xC2A86DC7ED046A01ull, p, g, TRUE, 0, FALSE, FALSE, 0);  // SET_CURRENT_PED_WEAPON_BY_GUID
+}
 // *inHand (0.13.0): whether it's in your hands after (the game owns some tools, the Metal Detector among them, and still
 // won't put them there: checked in game 15 Dec, SET_CURRENT_PED_WEAPON is ignored for it).
 // REPLACE false: nothing is taken away, no ghost record either, and *noRoom says when that was why.
