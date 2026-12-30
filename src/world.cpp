@@ -309,6 +309,8 @@ const char* const kMenuSpeedNames[] = {"Off", "0.01x", "0.1x", "0.25x", "0.5x", 
 bool g_slowed = false;  // SET_TIME_SCALE is being held away from 1.0 (slow motion or the menu freeze)
 int g_hour = 12, g_minute = 0;
 bool g_clockFrozen = false;
+bool g_pcClock = false;
+const char* const kFasterNames[] = {"Off", "1 min a second", "2 min a second", "5 min a second", "10 min a second", "20 min a second"};
 // Weather: weather.cpp (0.9.2).
 
 // ---- mission ----
@@ -318,6 +320,14 @@ void unfreezeAll() {
     for (Entity& e : g_frozen)
         if (game::exists(e)) ENTITY::FREEZE_ENTITY_POSITION(e, FALSE);
     g_frozen.clear();
+// A time you pick yourself goes before Match PC Clock, which would put its own back: it goes off.
+void setTime(int hour, int minute) {
+    g_hour = hour;
+    g_minute = minute;
+    g_pcClock = false;
+    CLOCK::SET_CLOCK_TIME(hour, minute, 0, FALSE);
+    if (g_pcClock) {
+    }
 }
 
 void stopRiot() {
@@ -506,6 +516,7 @@ void labArea(float r, uint32_t flags) {
 void unloadNow() {
     MISC::SET_TIME_SCALE(1.0f);
     g_slowed = false;
+    weather::unloadNow();
 }
 
 int buildTime() {
@@ -522,16 +533,19 @@ int buildTime() {
               "Your Game Speed comes back when the menu closes.")
         .markNew("0.14.1")
         .integer("Time of Day", &g_hour, 0, 23, 1, "%02d:00", "Scrub the clock: the game follows as you scroll.",
-                 [] { CLOCK::SET_CLOCK_TIME(g_hour, g_minute, 0, FALSE); })
+                 [] { setTime(g_hour, g_minute); })
         .noSave()
-        .integer("Minute", &g_minute, 0, 55, 5, ":%02d", "Fine-tune the minute.", [] { CLOCK::SET_CLOCK_TIME(g_hour, g_minute, 0, FALSE); })
+        .integer("Minute", &g_minute, 0, 55, 5, ":%02d", "Fine-tune the minute.", [] { setTime(g_hour, g_minute); })
         .noSave()
-        .action("Morning 07:00", "", [] { g_hour = 7; g_minute = 0; CLOCK::SET_CLOCK_TIME(7, 0, 0, FALSE); })
-        .action("Noon 12:00", "", [] { g_hour = 12; g_minute = 0; CLOCK::SET_CLOCK_TIME(12, 0, 0, FALSE); })
-        .action("Sunset 19:00", "", [] { g_hour = 19; g_minute = 0; CLOCK::SET_CLOCK_TIME(19, 0, 0, FALSE); })
-        .action("Midnight 00:00", "", [] { g_hour = 0; g_minute = 0; CLOCK::SET_CLOCK_TIME(0, 0, 0, FALSE); })
+        .action("Morning 07:00", "", [] { setTime(7, 0); })
+        .action("Noon 12:00", "", [] { setTime(12, 0); })
+        .action("Sunset 19:00", "", [] { setTime(19, 0); })
+        .action("Midnight 00:00", "", [] { setTime(0, 0); })
         .toggle("Freeze Clock", &g_clockFrozen, "Stops time from passing.", [] { CLOCK::PAUSE_CLOCK(g_clockFrozen ? TRUE : FALSE, FALSE); })
-        .noSave();
+        .toggle("Match PC Clock", &g_pcClock,
+        .markNew("0.15.5")
+        .list("Faster Clock", &g_faster, names(kFasterNames),
+        .markNew("0.15.5")
     weather::addItems(id);
     weatherfix::addItems(id);  // 0.13.0: the game's own weather, unstuck on 1.0.2.1
     return id;
