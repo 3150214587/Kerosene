@@ -41,14 +41,13 @@
 namespace vautodrive {
 namespace {
 // GTA V driving-style flags (the task's int). Unverified in GTA VI: if a style misbehaves, the log line says which.
-// GTA V's bits used here: 256 go off-road when avoiding, 512 drive into oncoming traffic, 262144 use shortcut links,
-// 2097152 use switched-off nodes (dirt tracks, closed roads), 4194304 prefer a navmesh route (across open ground).
 struct Style { const char* name; int flags; float aggression; bool road; };
+// with 1 and 0x40000000, and waited behind whoever stopped at a light (#351; akarakalp's #420 took out the 1). Now see the top.
 const Style kStyles[] = {
     {"Calm (obeys traffic)", 786603, 0.0f, true},                        // stops at lights, keeps to its lane
     {"Fast (avoids traffic)", 786468, 0.5f, true},                       // overtakes and goes round traffic, ignores lights
-    {"Aggressive (rushed)", 1074528293 | 256 | 512 | 2097152, 1.0f, true},  // as fast as it can, cuts through, dirt tracks too
     {"Off-Road (shortest way)", 786468 | 256 | 512 | 2097152 | 4194304, 1.0f, false},  // straight at it, across fields
+    {"Aggressive (rushed)", kQuick, 1.0f, true, {7.5f, 5.5f}, 0.9f, 0.75, {6.5f, 4.0f}, 1.5f},  // the same, faster round bends and past whoever stands
 };
 constexpr int kStyleCount = int(sizeof kStyles / sizeof *kStyles);
 constexpr float kArrive = 15.f;      // metres (flat) from the destination: you're there (cars, boats)
