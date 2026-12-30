@@ -434,6 +434,31 @@ static std::vector<KeyboardHandler> g_handlers;
 
 // ------------------------------------------------------------------ draw recording
 static FILE* g_drawOut = nullptr; static int g_drawCount = 0; static std::vector<std::string> g_texPaths;
+// Xbox 1.0.2.1 GPS (#181): two pointers and the player route slot. Never dereference a game address.
+static constexpr uintptr_t kSimImage = 0x140000000, kSimManager = 0x200000000, kSimSlot = 0x300000000;
+struct SimRoute {
+    std::vector<BYTE> data = std::vector<BYTE>(0x30000);
+    uint32_t build = 1794606036u;
+    bool shortRead = false, changing = false;
+    int reads = 0;
+    template<class T> void put(size_t offset, const T& value) { memcpy(data.data() + offset, &value, sizeof value); }
+};
+static SimRoute* g_simRoute = nullptr;
+BOOL ReadProcessMemory(HANDLE process, const void* from, void* to, size_t size, size_t* read) {
+    if (read) *read = 0;
+    if (!g_simRoute || process != GetCurrentProcess()) return FALSE;
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(from), off = addr - kSimSlot;
+    if (addr == kSimImage + 0x7BC7E88 && size == sizeof kSimManager) memcpy(to, &kSimManager, size);
+    else if (addr == kSimManager + 0x30 && size == sizeof kSimSlot) memcpy(to, &kSimSlot, size);
+    else if (off < g_simRoute->data.size() && size <= g_simRoute->data.size() - off) {
+        if (g_simRoute->shortRead && size) --size;
+        memcpy(to, g_simRoute->data.data() + off, size);
+        // The second point moves between snapshots, even though the count and destination stay put.
+        if (g_simRoute->changing && off <= 0xB0 && off + size > 0xB0 && ++g_simRoute->reads % 2)
+            static_cast<BYTE*>(to)[0xB0 - off] ^= 1;
+    } else return FALSE;
+    if (read) *read = size;
+}
 
 extern "C" {
 void scriptRegister(HMODULE, void (*main)()) { auto* s = new Script; s->main = main; s->stack.resize(1 << 20); g_scripts.push_back(s); }
@@ -553,7 +578,7 @@ void simSetHookVersion(uint32_t v) { g_simHookVersion = v; }  // events_test.cpp
 static bool g_simPlayerDead = false;  // IS_PED_DEAD_OR_DYING of the player (events_test.cpp)
 static std::mutex g_logMutex;  // vpreview's thread logs too (0.13.0)
 void logLine(const char* s) { std::lock_guard<std::mutex> lk(g_logMutex); g_logs.push_back(s); g_logT.push_back(g_simTime); if (getenv("KEROSENE_SIM_LOG") && strstr(s, getenv("KEROSENE_SIM_LOG"))) printf("    [log] %s\n", s); }
-void* getGameBase() { return nullptr; }
+void* getGameBase() { return g_simRoute ? reinterpret_cast<void*>(kSimImage) : nullptr; }
 
 // ------------------------------------------------------------------ native dispatcher
 static float fcell(uint64_t c, int hi = 0) { float f; uint32_t u = uint32_t(hi ? c >> 32 : c); memcpy(&f, &u, 4); return f; }
