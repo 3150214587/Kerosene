@@ -18,6 +18,7 @@
 // The cash on the HUD redraws on the next real purchase; the game's own bookkeeping (the four balance getters)
 // is re-read after a write and the HUD's "wallet updated" message is posted, as the game's own handler does.
 #include "kerosene.h"
+#include "item_lookup.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -225,6 +226,16 @@ bool check() {
             return false;
         }
     }
+    // 0.15.5: not the lookup's first bytes, which are another mod's hook after a ViceHook reload with WardrobeStudio (Paradox101's
+    // #579: Cash & Bank was locked then), but its code further on that reads the items.
+    for (const item_lookup::Code& c : item_lookup::kReads) {
+        uint8_t now[12] = {};
+        if (!peek(g_base + c.rva, now, 12) || memcmp(now, c.b, 12) != 0) {
+            g_why = util::fmt("the game's code at %08X isn't the expected one", c.rva);
+            util::log("wallet: locked: the bytes at RVA %08X don't match", c.rva);
+            return false;
+        }
+    }
     g_state = 1;
     util::log("wallet: bound (image %llX)", static_cast<unsigned long long>(g_base));
     return true;
@@ -269,6 +280,7 @@ uint32_t __fastcall collectItem(void* payload, uint64_t element, uint32_t varian
     const uint64_t list = *reinterpret_cast<const uint64_t*>(element + 0x08);
     const uint16_t count = *reinterpret_cast<const uint16_t*>(element + 0x10);
     const uint64_t item = scan->lookup(list, count, kMoneyItem, variant);
+    const uint64_t item = item_lookup::find(list, count, kMoneyItem, variant);
     if (item && scan->count < 8) scan->items[scan->count++] = item;
     return 1;
 }
