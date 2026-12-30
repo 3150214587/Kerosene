@@ -681,6 +681,7 @@ void recoverAfterReload();
 void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
 bool browserShown();              // 0.12.0: the object browser is open (Spooner Mode on, the menu closed)
 bool hudHidden();                 // 0.14.1: Hide HUD is on (nothing Spooner Mode draws)
+bool ownsKey(int vk);             // 0.15.5: Spooner Mode is on and deletes with this key, so no hotkey runs on it
 // 0.15.0: the mouse for Kerosene's cameras, in radians: take both from yaw and pitch. Each frame, with ON false when it ends.
 // STICKSKEPT: the game doesn't get the pad's sticks. GAMETURNED: how far the game's camera turned since the last frame, in
 // radians. True: it's the mouse's own counts, so what the game's camera did isn't to be added.

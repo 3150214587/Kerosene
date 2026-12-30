@@ -43,6 +43,7 @@ DWORD GetModuleFileNameW(HMODULE m, wchar_t* b, DWORD) {
     const char* layerEnv = getenv("KEROSENE_SIM_LAYER");
     std::string p = !m && layerEnv ? (strncmp(layerEnv, "minixs", 6) == 0 ? std::string("C:\\Games\\GTA6\\MiniXS.exe")
                                       : strncmp(layerEnv, "nerr", 4) == 0 ? g_root + "nerr\\runtime\\bin\\larp.exe"
+                                      : strcmp(layerEnv, "suspect") == 0 ? std::string("C:\\Suspect\\suspect-classic.exe")
                                                                           : std::string("C:\\larp\\bin\\larp.exe"))
                                    : g_root + "mods/Kerosene.asi";
     for (size_t i = 0; i <= p.size(); ++i) b[i] = wchar_t(i < p.size() ? p[i] : 0);

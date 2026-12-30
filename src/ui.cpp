@@ -2094,6 +2094,9 @@ const int kAutoShadder[] = {VK_F4, VK_F3, VK_F2, VK_END, VK_F12, 0, 0, 0, 0, 0, 
 // its settings, F3 its overlay, F4 and Insert its own mod menu, F5 on-foot keys, F6 the mouse, F7 first person, F8
 // auto-center, F12 screenshots, [ and ] mouse sensitivity.
 const int kAutoLucia[] = {VK_F9, VK_NEXT, VK_HOME, VK_F11, VK_END, 0, 0, 0, 0, 0, VK_PRIOR, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0};
+// keyboard and mouse off, Ctrl+F12 (its bug bundle), [ and ]. molotovah found F11 and End (#625).
+// No automatic key of a launcher added in 0.15.5 is one Spooner Mode uses itself (Page Up, Page Down), but SHADDER Native's Delete (#625).
+const int kAutoSuspect[] = {VK_F4, VK_F2, VK_F1, VK_HOME, VK_F12, 0, 0, 0, 0, 0, VK_PAUSE, 0, 0, 0, VK_OEM_PLUS, VK_OEM_PERIOD, VK_OEM_COMMA, 0};
 // Teleport to Waypoint, Undo Last Teleport, Auto Drive (0.11.0, akarakalp's #92 and #94), Vehicle Jump (0.11.0,
 // Gamen0ut's #72: its F3 under larp is larp's clean recording key now, and larp has no F key left) and Restore Original
 // Character (0.11.0, issue #41) and Take Screenshot (0.15.0, #305) have no automatic key (0 above) on any layer (Spooner Mode, 0.12.0, Kyuhl's #106, has one:
@@ -2329,6 +2332,7 @@ bool reservedKey(int vk, std::string* who) {
             {VK_F12, "DarlingLucia's screenshot"}, {VK_INSERT, "DarlingLucia's mod menu"},
             {VK_OEM_4, "DarlingLucia's mouse sensitivity"}, {VK_OEM_6, "DarlingLucia's mouse sensitivity"}, {0, nullptr}};
         for (const Taken* t = kLucia; t->vk; ++t)
+            {VK_F11, "Suspect's screenshot"}, {VK_END, "Suspect's keyboard and mouse switch"},
             if (t->vk == vk) {
                 if (who) *who = t->who;
                 return true;
@@ -2602,9 +2606,9 @@ bool hotkeyPressed(Hotkey h) {
     if (textInputActive() || g_capturing) return false;
     const int vk = hotkey(h);  // looked up once: it isn't free, and this runs for every hotkey every frame
     // While flying with noclip, its speed keys change the speed: a hotkey on one of them waits (its pad combo doesn't).
-    if (h != Hotkey::ReloadPlugins && keyPressed(vk) && !noclip::ownsKey(vk)) {  // ViceHook runs its own reload key
-        // larp-more-better's Ctrl+F12 (its bug bundle) is its own, not an F12 for a hotkey (0.13.1)
-        if (!(vk == VK_F12 && (keyMods(VK_F12) & kModCtrl) && underLarpMoreBetter())) return true;
+    if (h != Hotkey::ReloadPlugins && keyPressed(vk) && !noclip::ownsKey(vk) && !spooner::ownsKey(vk)) {  // ViceHook runs its own reload key
+        // larp-more-better's Ctrl+F12 (its bug bundle) is its own, not an F12 for a hotkey (0.13.1); Suspect Classic's too
+        if (!(vk == VK_F12 && (keyMods(VK_F12) & kModCtrl) && (underLarpMoreBetter() || layer() == Layer::Suspect))) return true;
     }
     const int c = padCombo(h);
     if (!c || (isOpen() && (c & kPadNav))) return false;
