@@ -17,6 +17,7 @@
 #include <map>
 
 namespace nativeWardrobe { void modShopHere(); }  // here_modshop.cpp
+namespace personalVehicle { void replace(); }
 namespace vehicles {
 namespace {
 // ---- spawner state ----
@@ -1300,6 +1301,9 @@ int buildOptions() {
               "spawn it again any time. 10 slots, up to 200.")
         .val([] { return vsaved::usedText(); })
         .markNew("0.11.1")
+                personalVehicle::replace)
+        .exp()
+        .markNew("0.15.5")
         .link("Auto Drive", autoDrive, "Your vehicle drives itself to the waypoint, a saved spot or a named place, "
               "or cruises around.")
         .val([] { return vautodrive::active() ? i18n::tr("Driving") : std::string(); })
