@@ -72,12 +72,9 @@ bool finitePosition(const Vector3& p) {
     return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
 }
 
-// Keep the precision of bookmarks.txt. A partial paste could turn X Y Z into a different destination.
 void copyCoordinates(const Vector3& p) {
-    if (!finitePosition(p)) return util::notify("Coordinates unavailable");
-    char text[ui::kTextMax + 1];
-    const int n = std::snprintf(text, sizeof(text), "%.3f %.3f %.3f", p.x, p.y, p.z);
-    if (n < 0 || size_t(n) >= sizeof(text)) return util::notify("Coordinates unavailable");
+    const std::string text = coordinateText(p);
+    if (text.empty()) return util::notify("Coordinates unavailable");
     util::notify(ui::copyText(text) ? "Coordinates copied" : "Couldn't copy coordinates");
 }
 
@@ -92,6 +89,14 @@ int parseXYZ(const std::string& s, Vector3* out) {
     return n;
 }
 }  // namespace
+
+// Keep the precision of bookmarks.txt. A partial paste could turn X Y Z into a different destination.
+std::string coordinateText(const Vector3& p) {
+    if (!finitePosition(p)) return {};
+    char text[ui::kTextMax + 1];
+    const int n = std::snprintf(text, sizeof(text), "%.3f %.3f %.3f", p.x, p.y, p.z);
+    return n > 0 && size_t(n) < sizeof(text) ? std::string(text, size_t(n)) : std::string();
+}
 
 void rememberSpot() {
     Entity e = game::mover();
@@ -142,6 +147,7 @@ void load() {
         if (p.size() > 4 && !util::trim(p[4]).empty() && !readNumber(p[4], heading)) continue;
         g_marks.push_back({util::trim(p[0]), game::vec(x, y, z), heading});
     }
+    favorites::bookmarksReloaded();
     util::log("bookmarks: %zu loaded", g_marks.size());
 }
 
@@ -242,7 +248,7 @@ int buildMenu() {
                     Mark& mark = g_marks[size_t(g_sel)];
                     const std::string name = clean(s);
                     if (name == mark.name) return;
-                    favorites::invalidateSelection("bookmark", "Coordinates", mark.name);
+                    favorites::bookmarkChanged(mark.name);
                     mark.name = name;
                     save();
                     ui::refresh();
@@ -252,6 +258,7 @@ int buildMenu() {
                 Entity e = game::mover();
                 g_marks[size_t(g_sel)].pos = game::coords(e);
                 g_marks[size_t(g_sel)].heading = game::heading(e);
+                favorites::bookmarkChanged(g_marks[size_t(g_sel)].name, true);
                 save();
                 util::notify("Updated \"%s\"", g_marks[size_t(g_sel)].name.c_str());
             })
@@ -260,7 +267,7 @@ int buildMenu() {
                 if (t >= g_deleteArmed) { g_deleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
                 g_deleteArmed = 0;
                 std::string n = g_marks[size_t(g_sel)].name;
-                favorites::invalidateSelection("bookmark", "Coordinates", n);
+                favorites::bookmarkChanged(n);
                 g_marks.erase(g_marks.begin() + g_sel);
                 g_sel = -1;
                 save();

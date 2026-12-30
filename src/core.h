@@ -646,7 +646,8 @@ int thingTotal();                      // things of every kind
 // the row for an id again (false: not found). Modules register theirs when they build their menus.
 void addKind(const char* kind, const char* title, const char* desc, std::function<bool(ui::Menu&, const std::string&)> row);
 bool has(const ui::RowRef& r);
-void invalidateSelection(const std::string& page, const std::string& key, const std::string& name);
+void bookmarkChanged(const std::string& name, bool overwritten = false);
+void bookmarksReloaded();
 bool marked(int menu, const ui::Item& it);  // the menu marks a row that's a favorite
 void toggleSelected();                 // = on a row: adds it (a link: its page), or takes it off
 void toggleCurrentPage();              // Shift+= : the page you're on, added or taken off
