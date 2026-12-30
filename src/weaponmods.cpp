@@ -48,13 +48,19 @@ int gunCopies(int inv, const uint64_t from[2], uint32_t item, Copy* out, int max
                 ++n;
                 continue;
             }
+            // 0.15.5 (from DineshSolanki's #575): not the wardrobe (thousands of clothes, no gun), and the weapon locker before
+            // the rest, so the search ends with it found and not at its limit.
+            if (c.item() == kWardrobe) continue;
             if (c.kids() && nd.depth < 6) {
                 Node k;
                 memcpy(k.g, c.b, 16);
                 k.depth = nd.depth + 1;
                 stack.push_back(k);
+                if (c.item() == kWeaponLocker) locker.push_back(k);
+                else stack.push_back(k);
             }
         }
+        stack.insert(stack.end(), locker.begin(), locker.end());
     }
     return n;
 }
@@ -1064,7 +1070,11 @@ void buildGun(ui::Menu& m) {
             const uint32_t w = g_weapon;
             m.action("Give It to Me", "Into your hands, as Give Weapons gives it; then its parts can be fitted.", [w] {
                 weapons::giveMe(w);
-                jobs::post("Reading the weapon", [] { ui::refresh(); });
+                jobs::post("Reading the weapon", [w] {  // its record can come a moment later (DineshSolanki's #575)
+                    Gun got;
+                    for (int i = 0; i < 10 && !readGun(game::me(), w, &got); ++i) WAIT(50);
+                    ui::refresh();
+                });
             });
         }
     } else {
