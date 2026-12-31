@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/aadce566-5bf6-4934-87b0-90f92bcfca14" alt="Kerosene menu: Main Menu, Search All, Favorites, Give Weapons and Item Spawner" width="100%">
+  <img src="https://github.com/user-attachments/assets/f621d164-2937-499f-af61-2add7eb7fcc9" alt="Kerosene menu: Main Menu, Search All, Favorites, Vehicle and Wardrobe" width="100%">
 </p>
 
 <p align="center">
