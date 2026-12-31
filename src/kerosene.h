@@ -544,6 +544,7 @@ namespace shots { void rows(ui::Menu& m); void tick(double now); void stop(); }
 namespace peds {
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
 int spawnerMenu();    // Spawner > Ped Spawner (after buildMenu)
+int companionMenu();  // Spawner > Animal Companion (after buildMenu)
 void tick(double now);  // UI fiber: the Restore Original Character hotkey, Phone Guard and the model notice (#41)
 void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model name or 0x key
 void spawnKey(uint64_t key, const std::string& label);   // Spawn by Hash (0.12.0): in front of you, as the Ped Spawner does

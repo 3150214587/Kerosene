@@ -610,7 +610,7 @@ void petOrder(companion::Mode mode) {
     g_pet.order(mode);
 }
 
-int companionMenu() {
+int buildCompanionMenu() {
     const int id = ui::create("Animal Companion", "animal_companion");
     auto quickSpawn = [](const char* model) {
         const auto* m = models::find(models::PEDS, util::modelKey(model));
@@ -676,6 +676,8 @@ void search(int menuId) {
 }
 
 }  // namespace
+
+int companionMenu() { return buildCompanionMenu(); }
 
 bool isLookSaved(uint64_t model, int index) {
     readSavedLooks();
@@ -951,10 +953,9 @@ int buildMenu() {
                                         models::list(models::PEDS).size()); });
     };
 
-    const int petMenu = companionMenu();
-    ui::get(g_spawnMenu).rebuild = [fillCategories, petMenu](ui::Menu& m) {
+    companionMenu();
+    ui::get(g_spawnMenu).rebuild = [fillCategories](ui::Menu& m) {
         m.toggle("Despawn Previous", &g_despawnPrev, "Delete the last ped this spawner made when you spawn the next one.")
-            .link("Animal Companion", petMenu, "Spawn, release or adopt an animal and give it orders.")
             .link("Clothing", wardrobe::pedClothingMenu(),
                   "Dress the ped you spawned last: any piece from the catalog, take things off, or put their clothes "
                   "back.",
