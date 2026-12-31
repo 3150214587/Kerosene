@@ -47,7 +47,6 @@ std::vector<Ped> g_spawned;
 Ped g_last;
 std::string g_lastName;
 companion::Pet g_pet;
-std::string g_petName;
 
 struct Character { uint32_t hash; const char* name; };
 // joaat hashes the shipped scripts pass to the persistent-character natives (ScriptHook VI's
@@ -581,9 +580,9 @@ void takeLastAnimal(bool keep) {
     if (!game::isPed(p) || p == game::me() || p == game::basePed() || bodyguards::isBodyguard(p) ||
         engine::ped::isPlayer(h) || engine::ped::isHuman(h) || engine::ped::isKilled(h) ||
         std::find(g_spawned.begin(), g_spawned.end(), p) == g_spawned.end())
-        return util::notify("Spawn a living animal in Ped Spawner first");
+        return util::notify("Spawn a living animal first");
     const auto* m = models::find(models::PEDS, game::modelOf(p));
-    if (!m || !isAnimalCategory(m->category)) return util::notify("Spawn a living animal in Ped Spawner first");
+    if (!m || !isAnimalCategory(m->category)) return util::notify("Spawn a living animal first");
     if (keep && g_pet.animal.valid()) return util::notify("Release your current companion first");
     if (keep && !companion::canFollow(m->category, m->name))
         return util::notify("Choose a land mammal, land reptile, alligator, crocodile or caiman");
@@ -592,17 +591,17 @@ void takeLastAnimal(bool keep) {
     g_spawned.erase(std::remove(g_spawned.begin(), g_spawned.end(), p), g_spawned.end());
     g_last = {};
     if (npc::selected() == p) npc::select(Ped{});
+    const std::string name = i18n::name("ped", m->name, label(*m));
     if (!keep) {
         game::releaseSpawnedPed(p);
-        return util::notify("Released %s", g_lastName.c_str());
+        return util::notify("Released %s", name.c_str());
     }
     g_pet.animal = h;
     g_pet.model = m->key;
     g_pet.originalSide = engine::ped::side(h);
-    g_petName = g_lastName;
     PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, TRUE);
     g_pet.order(companion::Mode::Follow);
-    util::notify("%s is now your companion", g_petName.c_str());
+    util::notify("%s is now your companion", name.c_str());
 }
 
 void petOrder(companion::Mode mode) {
@@ -610,7 +609,7 @@ void petOrder(companion::Mode mode) {
     g_pet.order(mode);
 }
 
-int companionMenu() {
+int buildCompanionMenu() {
     const int id = ui::create("Animal Companion", "animal_companion");
     auto quickSpawn = [](const char* model) {
         const auto* m = models::find(models::PEDS, util::modelKey(model));
@@ -629,7 +628,7 @@ int companionMenu() {
             if (!g_pet.animal.valid()) return i18n::tr("No animal companion");
             const char* mode = g_pet.mode == companion::Mode::Stay ? "Stay Here" :
                                g_pet.mode == companion::Mode::Guard ? "Guard Me" : "Follow Me";
-            return g_petName + " / " + i18n::tr(mode);
+            return nameOf(g_pet.model) + " / " + i18n::tr(mode);
         })
         .action("Follow Me", "Follow on foot and stop guarding.", [] { petOrder(companion::Mode::Follow); })
         .action("Stay Here", "Wait here until you give another order.", [] { petOrder(companion::Mode::Stay); })
@@ -676,6 +675,8 @@ void search(int menuId) {
 }
 
 }  // namespace
+
+int companionMenu() { return buildCompanionMenu(); }
 
 bool isLookSaved(uint64_t model, int index) {
     readSavedLooks();
@@ -951,10 +952,8 @@ int buildMenu() {
                                         models::list(models::PEDS).size()); });
     };
 
-    const int petMenu = companionMenu();
-    ui::get(g_spawnMenu).rebuild = [fillCategories, petMenu](ui::Menu& m) {
+    ui::get(g_spawnMenu).rebuild = [fillCategories](ui::Menu& m) {
         m.toggle("Despawn Previous", &g_despawnPrev, "Delete the last ped this spawner made when you spawn the next one.")
-            .link("Animal Companion", petMenu, "Spawn, release or adopt an animal and give it orders.")
             .link("Clothing", wardrobe::pedClothingMenu(),
                   "Dress the ped you spawned last: any piece from the catalog, take things off, or put their clothes "
                   "back.",
@@ -1105,7 +1104,6 @@ void releaseCompanion() {
         game::releaseSpawnedPed(p);
     }
     g_pet = {};
-    g_petName.clear();
 }
 
 // UI fiber, every frame: the Restore Original Character hotkey, and four times a second the limits notice and Phone
