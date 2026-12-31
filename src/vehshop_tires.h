@@ -14,6 +14,7 @@ namespace tires {
 
 constexpr uint32_t kSets = 0x90C4FF07u, kSetsRear = 0x113E14BBu;  // joaat("tyre_presets"), joaat("tyre_presets_rear")
 constexpr uint32_t kModel = 0x85BE39BEu;                          // joaat("tyres"): the tire itself
+constexpr uint32_t kGrip = 0x40665BB5u;                           // part of the fitted tire set
 constexpr int kCount = 20;                                        // the tire numbers the game's tire natives know (0 to 19)
 
 // Never offered on a page: each of these alone leaves a car without wheels, without tires, or with ones that don't fit.

@@ -118,6 +118,7 @@ uint32_t originalCharacter();                 // its persistent-character hash w
 void transformTick(double now);               // UI fiber, every frame: visibility, hidden original, death
 
 bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true if it is gone
+void releaseSpawnedPed(const Ped& p);         // return a spawner animal to the world
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
 bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
@@ -746,6 +747,7 @@ struct Place { std::string name; Vector3 pos; };
 std::vector<Place> find(const std::string& query, const Vector3& from, size_t max);
 }  // namespace locations
 namespace bookmarks {
+std::string coordinateText(const Vector3& p);  // XYZ as copied and kept with a Favorite, empty if unavailable
 int buildMenu();
 void load();
 void rememberSpot();  // call right before a teleport of the player: Undo Last Teleport comes back here

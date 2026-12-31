@@ -16,6 +16,12 @@ int main() {
     CHECK(back.model == car.model && back.goal == 2 && back.before == car.before, "model, goal and what was there before");
     CHECK(back.plans[0] == car.plans[0] && back.plans[1] == car.plans[1] && back.plans[2].empty(), "the parts of each goal");
     CHECK(back.before.at(0x03BC4FB4u) == 0, "an empty slot stays known as empty");
+    back.plans[2][tires::kGrip] = 0x39F64F9Cu;
+    keepFittedTires(back);
+    CHECK(back.plans[0].empty() && back.plans[2].empty(), "a saved upgrade cannot refit Grip 27");
+    CHECK((back.plans[1] == Parts{{0xFB1F80FFu, 0x988E30A9u}}), "other upgrades stay in their plan");
+    CHECK(back.before == car.before, "Stock can still restore the original grip");
+    CHECK(carFrom(lineOf(back), &back) && !back.plans[1].count(tires::kGrip), "the next save does not bring it back");
     for (const char* bad : {"", "4A107770FE63D53A", "4A107770FE63D53A|2|||", "4A107770FE63D53A|0||1:2|1:2|1:2", "4A107770FE63D53A|4||1:2|1:2|1:2",
                             "4A107770FE63D53A|2||1:2||1:2", "nothing|1||1:2|1:2|1:2", "4A107770FE63D53A|1||xyz|1:2|1:2"})
         CHECK(!carFrom(bad, &back), bad);

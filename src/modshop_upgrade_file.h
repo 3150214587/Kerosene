@@ -3,6 +3,7 @@
 // the three goals. A part list says which item goes in which slot, 0: none.
 // Plain C++ without the game (tests/modshop_upgrade_test.cpp).
 #pragma once
+#include "vehshop_tires.h"
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -19,6 +20,12 @@ struct Car {
     Parts before, plans[3];
 };
 constexpr size_t kKept = 200;
+
+// Match an older purchase against the car first, then discard its loose grip choices (#665).
+// Keep the original part in before so Stock can still put it back.
+inline void keepFittedTires(Car& car) {
+    for (Parts& plan : car.plans) plan.erase(tires::kGrip);
+}
 
 inline std::string listText(const Parts& parts) {
     std::string t;
