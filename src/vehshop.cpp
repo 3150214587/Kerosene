@@ -1041,7 +1041,7 @@ void fullUpgrade() {
 
 // Mod Shop Anywhere's full upgrades: the parts that rate best together (vperf::allround, from the measured effect of every
 // part). A vehicle that can't be rated, or one that isn't a car or truck, gets the highest stages the game lists.
-constexpr uint32_t kSlotGrip = 0x40665BB5, kSlotHandling = 0xFB1F80FF, kSlotAero = 0xF6A0EA1C, kSlotEngine = 0x1324C9DA, kSlotTransmission = 0x03BC4FB4,
+constexpr uint32_t kSlotHandling = 0xFB1F80FF, kSlotAero = 0xF6A0EA1C, kSlotEngine = 0x1324C9DA, kSlotTransmission = 0x03BC4FB4,
                    kSlotAirFilter = 0x235E97C9, kSlotManifold = 0x845694EE;
 // The highest "Stage N" / "Level N" / "Tier N" of a slot's parts, 0 when none has one: the order the game lists them in says nothing,
 // so that slot is left as it is.
@@ -1062,7 +1062,9 @@ bool upgradeParts(const Vehicle& v, bool rated, vperf::Goal goal, std::map<uint3
         const bool engine = !listed(kSlotEngine).empty();
         std::vector<vperf::Choice> choices;
         for (uint32_t s : vperf::slots()) {
-            const bool any = s == kSlotGrip || s == kSlotHandling || s == kSlotAero;  // nothing to see, and they fit every car
+            // Grip belongs to the fitted tires. Rating every grip together picks a bicycle part on cars (#665).
+            if (s == tires::kGrip) continue;
+            const bool any = s == kSlotHandling || s == kSlotAero;  // nothing to see, and they fit every car
             const bool air = s == kSlotAirFilter || s == kSlotManifold;               // the same, for a car with an engine
             if (!any && !air && !upgradeSlot(s)) continue;                            // spoilers and windows are looks
             std::vector<uint32_t> from;
@@ -1082,7 +1084,7 @@ bool upgradeParts(const Vehicle& v, bool rated, vperf::Goal goal, std::map<uint3
     }
     for (uint32_t s : c.slots) {
         if (!upgradeSlot(s) || listed(s).empty() || chosen.count(s)) continue;
-        if (s == kSlotHandling) continue;              // no stages: without the figures the one it has stays
+        if (s == tires::kGrip || s == kSlotHandling) continue;  // neither has stages
         if (const uint32_t item = bestStage(listed(s)); item && !isSetup(item)) put[s] = item;
     }
     return true;

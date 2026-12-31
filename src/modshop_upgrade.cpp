@@ -43,7 +43,10 @@ Parts partsFor(int goal) { return goal == kStockGoal ? stock() : g_plan[goal - 1
 // All its slots: where another goal changed one this goal has nothing for, what was there before.
 Parts wholeFor(int goal) {
     Parts out = stock();
-    if (goal != kStockGoal) for (const auto& [slot, item] : g_plan[goal - 1]) out[slot] = item;
+    if (goal != kStockGoal) {
+        out.erase(tires::kGrip);  // only Stock may restore the grip from an older purchase
+        for (const auto& [slot, item] : g_plan[goal - 1]) out[slot] = item;
+    }
     return out;
 }
 int missing(const Parts& parts) {
@@ -69,6 +72,8 @@ void find() {
     upgradeFile::Car car;
     for (const std::string& line : util::readLines(filePath())) {
         if (!upgradeFile::carFrom(line, &car) || car.model != model || missing(car.plans[car.goal - 1])) continue;
+        upgradeFile::keepFittedTires(car);
+        if (car.plans[car.goal - 1].empty()) continue;
         std::move(std::begin(car.plans), std::end(car.plans), std::begin(g_plan));
         g_before = std::move(car.before);
         g_goal = g_goalOn = car.goal;
