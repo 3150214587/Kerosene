@@ -166,7 +166,8 @@ void load() {
             util::log("favorites: more than %d in settings.ini: the rest are left out", kMax);
             break;
         }
-        if (indexOf(kv.second.ref) < 0) g_favs.push_back(std::move(kv.second));
+        // Different saved bookmarks can lose the same name. Keep each unavailable row until its owner removes it.
+        if (kv.second.ref.invalidated() || indexOf(kv.second.ref) < 0) g_favs.push_back(std::move(kv.second));
     }
     std::vector<std::pair<int, ThingFav>> things;
     for (const auto& kv : ini.kv) {
@@ -586,7 +587,8 @@ void toggleSelected() {
     }
     ui::RowRef r;
     if (!ui::currentRef(&r)) return util::notify("This row can't be a favorite");
-    const int i = indexOf(r);
+    // buildFavorites lists g_favs in order. Two unavailable rows can have identical references.
+    const int i = cur == g_menu && r.invalidated() ? sel : indexOf(r);
     if (i >= 0) {
         remove(i);
         if (cur == g_menu) ui::refresh();
