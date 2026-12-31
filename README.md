@@ -1,4 +1,4 @@
-# Kerosene v0.15.5-alpha
+# Kerosene v0.15.6-alpha
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
@@ -33,6 +33,19 @@ Kerosene runs on GTA VI 1.0.2.1 (the Xbox Series build). Pick the zip for the em
 | **DarlingLucia**, **VIctory Bogdy**, and new in 0.15.5: **Coroq**, **Suspect**, **Leila**, **clancy-larp**, **Mandy**, **vcrr**, **Kestrel Next**, **ReVIve** | Either one |
 
 Not sure? Download either one and run `install.bat`: it finds your game and tells you if it's the wrong zip.
+
+## New in 0.15.6
+
+- **Mod Shop Anywhere opens on Tequila 1.0**, by [vulcan-raven](https://github.com/vulcan-raven) ([#646](https://github.com/ACDevkit/Kerosene/pull/646); [#638](https://github.com/ACDevkit/Kerosene/issues/638), reported by [jonaaa20](https://github.com/jonaaa20))
+- **No more "Kerosene was just reloaded" every time** you open an Anywhere menu ([#637](https://github.com/ACDevkit/Kerosene/issues/637), reported by [tw1st31337](https://github.com/tw1st31337))
+- **No more big FPS drop** when Mod Shop Anywhere opens: it loads at your frame rate now, in about 2 seconds. Barber, Nails, Tattoo and Clothes Anywhere do the same
+- **The weather you pick stays:** it no longer changes back by itself on Coroq, Vodka Continued and other launchers with a weather fix of their own, and Keep This Weather puts a changed one back at once ([#644](https://github.com/ACDevkit/Kerosene/issues/644), reported by [IAmZT90](https://github.com/IAmZT90))
+- **Training locks** no longer wear out your health and stamina ([#617](https://github.com/ACDevkit/Kerosene/issues/617), found by [RadicalInquisitor](https://github.com/RadicalInquisitor))
+- **KERO Radio with VISE** should no longer crash the game, by [Ruslik31](https://github.com/Ruslik31) ([#616](https://github.com/ACDevkit/Kerosene/pull/616); [#614](https://github.com/ACDevkit/Kerosene/issues/614))
+- **Make It My Personal Vehicle** no longer makes the car disappear, by [fraustiz](https://github.com/fraustiz) ([#419](https://github.com/ACDevkit/Kerosene/pull/419))
+- **Searches** find every Turkish i and accented capitals, by [3150214587](https://github.com/3150214587) ([#610](https://github.com/ACDevkit/Kerosene/pull/610); [#542](https://github.com/ACDevkit/Kerosene/issues/542), reported by [bugycugy](https://github.com/bugycugy))
+- **No more false virus alarm** over `install.bat`: VirusTotal finds nothing in it or in `update.bat` (0 of 62)
+- **ViceHook 0.38.1** in both zips, with [one crash fix](https://github.com/0x000NULL/vicehook/releases/tag/v0.38.1): the game could close when you loaded a save after a failed spawn
 
 ## New in 0.15.5
 

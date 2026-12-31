@@ -563,6 +563,7 @@ void seeRadio() {
 void lookAtRadio() { g_radio.look = true, g_radio.from = util::now() + kTuneShows, g_radio.tries = kTuneTries; }
 bool tuneOn(Entry& e) {
     const uint32_t hash = uint32_t(e.value.u);
+    if (placeOf(hash) != g_places.end() && stationOf(hash) == g_stations.end()) return false;  // VISE would tune to it, but nobody has it on
     seeRadio();
     const bool was = isOurs(hash);
     addOurs(hash);
@@ -614,6 +615,15 @@ bool stationOn(Entry& e) {
     if (at != g_stations.end()) {
         const bool same = at->sure && at->name == v.name && at->path == v.path;
         if (same && at->icon == v.u) return true;
+        const auto place = placeOf(hash);
+        if (vhx::viseBridge() && (same || (place != g_places.end() && at->name == v.name))) {  // never made anew for its folder or icon
+            if (!same) songs::add(hash, v.path);
+            at->sure = true, at->path = v.path;
+            if (v.u && at->icon != v.u) iconOn(hash, v.u);
+            at->icon = v.u;
+            return true;
+        }
+        if (place != g_places.end()) g_places.erase(place);
         const bool was = at->sure;
         if (same && v.u) {  // Symphony FM's icon only comes with a new station
             at->sure = false;
@@ -633,9 +643,13 @@ bool stationOn(Entry& e) {
         g_stations.erase(at);
     }
     seeRadio();
-    room(g_stations);
     const auto place = placeOf(hash);
     const bool back = place != g_places.end() && place->name == v.name && songs::can();
+    if (place != g_places.end() && !back) {  // VISE still has it, under another name
+        vh.radioStationRemove(hash);
+        g_places.erase(place);
+    }
+    room(g_stations), room(g_places);
     g_stations.push_back({hash, false, v.name, v.path, 0});
     // Kerosene plays the songs itself (radio_songs.h), so ViceHook gets a folder that isn't there: a station without songs. A ViceHook that
     // refuses that gets the real one, and plays them.
