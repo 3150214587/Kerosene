@@ -677,9 +677,12 @@ std::string installHook(int which) {
     util::log("bodyshape: %s hook in place at %p (stub %p, %d threads held for the write)", s.what, reinterpret_cast<void*>(target), static_cast<void*>(s.h->stub), r);
     return "";
 }
+void* g_mine[3] = {};  // the callbacks this copy of Kerosene put in
 void attach(int which, void (*cb)(uintptr_t)) {
     Hook* h = g_sites[which].h;
-    if (h && h->installed) InterlockedExchangePointer(&h->cb, reinterpret_cast<void*>(cb));
+    if (!h || !h->installed) return;
+    g_mine[which] = reinterpret_cast<void*>(cb);
+    InterlockedExchangePointer(&h->cb, g_mine[which]);
 }
 void detachAll(bool wait) {
     for (HookSite& s : g_sites) {
