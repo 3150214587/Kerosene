@@ -344,6 +344,7 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
 // counted together ("Full Upgrade: 9 of 9 parts on").
 void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
+bool ownGrips(const Vehicle& v, std::vector<uint32_t>* out);  // the tire grips the game lists for V (the vehicle you're in); false: can't tell
 bool upgradePlan(const Vehicle& v, int goal, std::map<uint32_t, uint32_t>* out);  // a full upgrade's parts by slot, for a vperf::Goal
 std::map<uint32_t, uint32_t> stockParts(const Vehicle& v, bool upgrades);  // what the slots Kerosene changed held before; upgrades: only a full upgrade's slots
 size_t partsSignature(const Vehicle& v);  // changes whenever a part goes on or off
