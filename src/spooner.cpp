@@ -114,6 +114,7 @@ const wchar_t kProp[] = L"Kerosene.Spooner.WndProcForwarder.1";
 // of the window's client area instead, so every left click looked like the one that takes the mouse back, and Spooner's
 // left-click select and drag never worked there (X did). On Vodka exactly that rectangle counts as held too. An
 // unclipped fullscreen desktop is the client area with no inset, so it still lets the first click after Alt+Tab through.
+// 0.15.7: EngineHook clips it to that same rectangle, and takes it back with a left click too (read in its source, 2027-01-01).
 bool vodkaClip(const RECT& clip, POINT tl, POINT br) {
     return br.x - tl.x > 4 && br.y - tl.y > 4 &&
            clip.left == tl.x + 1 && clip.top == tl.y + 1 &&
@@ -121,11 +122,12 @@ bool vodkaClip(const RECT& clip, POINT tl, POINT br) {
 }
 
 bool larpHasMouse(HWND h) {
-    if (ui::layer() != ui::Layer::Larp && ui::layer() != ui::Layer::Vodka && ui::layer() != ui::Layer::Shadder) return true;
+    if (ui::layer() != ui::Layer::Larp && ui::layer() != ui::Layer::Vodka && ui::layer() != ui::Layer::Shadder &&
+        ui::layer() != ui::Layer::EngineHook) return true;
     RECT r;
     if (!GetClipCursor(&r)) return true;
     if (r.right - r.left <= 4 && r.bottom - r.top <= 4) return true;
-    if (ui::layer() != ui::Layer::Vodka && !ui::underShadderNative()) return false;  // SHADDER Native: Tequila's engine (0.15.5)
+    if (ui::layer() != ui::Layer::Vodka && ui::layer() != ui::Layer::EngineHook && !ui::underShadderNative()) return false;  // SHADDER Native: Tequila's engine (0.15.5)
     RECT client;
     if (!GetClientRect(h, &client)) return false;
     POINT tl{client.left, client.top}, br{client.right, client.bottom};
@@ -175,7 +177,7 @@ bool turn(HWND h, bool on, bool rawOk, float game, float* dx, float* dy) {
         return false;
     }
     const ui::Layer l = ui::layer();
-    const bool known = l == ui::Layer::Larp || l == ui::Layer::Vodka || l == ui::Layer::Shadder;
+    const bool known = l == ui::Layer::Larp || l == ui::Layer::Vodka || l == ui::Layer::Shadder || l == ui::Layer::EngineHook;
     const bool box = clip.right - clip.left <= 4 && clip.bottom - clip.top <= 4;  // larp's: the cursor can't move
     if (larpHasMouse(h)) {
         g_ours = false;  // the layer's own clip is in place by now

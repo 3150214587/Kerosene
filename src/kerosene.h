@@ -1339,6 +1339,7 @@ struct Loaded {
 };
 std::vector<Loaded> loaded();
 void switchOff(const std::string& id, const std::string& why);  // a version taken off the Workshop: off, and saved as off
+bool switchOffModule(uint64_t base, const std::string& why);    // (0.15.7) the same, by its module: false, it's no addon
 void forgetSwitch(const std::string& id);                       // a fresh Workshop install starts switched on
 void stopForRemoval(const std::string& id);                     // its shutdown runs and it stops (not saved as off)
 void updateReady(const std::string& id, const std::string& version);  // KEROSENE_EVENT_ADDON_UPDATE_READY

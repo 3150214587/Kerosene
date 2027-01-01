@@ -6935,6 +6935,15 @@ static int workshopRun(int phase) {
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
+// 0.15.7: known bad files (KEROSENE_SIM_BLOCKLIST=1 to 4): blocklist_test.cpp
+bool blocklistTest(int phase, WsHarness& h);
+static int blocklistRun(int phase) {
+    WsHarness h;
+    fillHarness(h);
+    if (!blocklistTest(phase, h)) printf("known bad files: no fixture (KEROSENE_SIM_WORKSHOP_FIXTURE): skipped\n");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
 // 0.13.5: the API Test addon (KEROSENE_SIM_APITEST=1): apitest_test.cpp
 bool apitestTest(WsHarness& h);
 static int apitestRun() {
@@ -7005,6 +7014,7 @@ static int themeRun() {
     return g_fail ? 1 : 0;
 }
 static void fillHarness(WsHarness& h) {
+    h.image = [] { return wfMakeImage(); };
     h.root = g_root;
     h.frames = [](int n) { frames(n); };
     h.tap = [](int vk) { tap(vk); };
@@ -7596,6 +7606,7 @@ int main() {
     if (getenv("KEROSENE_SIM_LOCKER")) return lockerRun();  // 0.15.5: #432
     if (getenv("KEROSENE_SIM_VPIC")) return vpicRun();
     if (const char* ws = getenv("KEROSENE_SIM_WORKSHOP")) return workshopRun(atoi(ws));
+    if (const char* bl = getenv("KEROSENE_SIM_BLOCKLIST")) return blocklistRun(atoi(bl));
     if (getenv("KEROSENE_SIM_HUD")) return hudRun();
     if (getenv("KEROSENE_SIM_THEME")) return themeRun();
     if (getenv("KEROSENE_SIM_INPUT")) return inputRun();
