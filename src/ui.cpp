@@ -12,6 +12,7 @@
 // page (Search All), and kept from everything else while open (the game window's key messages too); rows named by where
 // they are (RowRef, each page's chain of links) for Favorites and Search All; / and = as the menu's keys.
 #include "kerosene.h"
+#include "vhx.h"
 #include "tap_rescue.h"
 #include "menu_press.h"
 #include "window_chain.h"
@@ -3265,7 +3266,8 @@ static HWND overlayWindow(double now) {
 static void overlayWatch(double now, bool open) {
     static double s_hiddenSince = 0;
     static bool s_logged = false;
-    if (!open) { s_hiddenSince = 0; s_logged = false; return; }
+    // VISE's bridge draws on the game's HUD without a separate ViceHookOverlay window (#639).
+    if (!open || vhx::viseBridge()) { s_hiddenSince = 0; s_logged = false; return; }
     HWND fg = GetForegroundWindow();
     DWORD pid = 0;
     if (fg) GetWindowThreadProcessId(fg, &pid);
