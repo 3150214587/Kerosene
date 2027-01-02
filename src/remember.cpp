@@ -314,9 +314,12 @@ void buildList(ui::Menu& m) {
         const auto row = rows.find(key);
         const ui::Item* it = row == rows.end() ? nullptr : row->second.item;
         std::string value = saved;
+        // Only unpack valueOf's index|text format. Keep unexpected or old values visible in full.
+        const size_t bar = saved.find('|');
         if (it && it->type == ui::Type::Toggle && (saved == "0" || saved == "1"))
             value = i18n::tr(saved == "1" ? "On" : "Off");
-        else if (const size_t bar = saved.find('|'); bar != std::string::npos && bar + 1 < saved.size()) {
+        else if ((!it || it->type == ui::Type::List) && bar != std::string::npos && bar > 0 && bar + 1 < saved.size() &&
+                 saved.find_first_not_of("0123456789") == bar && saved.rfind('|') == bar) {
             value = saved.substr(bar + 1);
             if (!it || !it->rawOpts || value == "None") value = i18n::tr(value);
         }

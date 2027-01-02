@@ -199,8 +199,31 @@ int main() {
         for (const auto& it : items) check(it.type == ui::Type::Info && !it.fn, "read-only row");
     }
     check(!ran && !a && b && g_disk[kIni].kv == before, "no restore, dynamic page build or save on opening");
+
+    // A stray '|' in a switch or an old setting doesn't make it a list choice.
+    store("P.Row", "0|On"), store("Q.Choice", "old|Blue"), store("R.Number", "1|2");
+    remember::load(), ui::rebuildMenu(list);
+    check(items.size() == 4 && items[0].value() == "0|On" && items[2].value() == "old|Blue" && items[3].value() == "1|2",
+          "show unexpected values intact, even for an unavailable or unopened row");
     remember::forget(), ui::rebuildMenu(list);
     check(!remember::count() && items.size() == 1 && items[0].label == "No remembered options", "empty on reopening after Forget");
+
+    // Save two changes, then put just one back to its default. Reopening and restarting agree.
+    start(), g_disk.clear(), a = false, n = 5, page("P"), row(0, &a, "");
+    number.badge = ui::Badge::None;
+    g_menus[0].items.push_back(number), go();
+    ui::Menu saved;
+    a = true, n = 9, remember::changed(), run(1), remember::buildList(saved);
+    check(saved.items.size() == 2 && saved.items[0].value() == "9" && saved.items[1].value() == "On", "both changes listed");
+    n = 5, remember::changed(), run(1);
+    check(stored("P.Number") == "-" && stored("P.Row") == "1" && saved.items.size() == 2 && saved.items[0].value() == "9",
+          "returning one row to its default leaves the other saved and the open snapshot intact");
+    saved.items.clear(), remember::buildList(saved);
+    check(saved.items.size() == 1 && saved.items[0].value() == "On", "reopening lists only the remaining switch");
+    start(), a = false, page("P"), row(0, &a, "");
+    g_menus[0].items.push_back(number), go();
+    saved.items.clear(), remember::buildList(saved);
+    check(a && n == 5 && saved.items.size() == 1 && saved.items[0].value() == "On", "only the remaining switch comes back");
 
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail != 0;
