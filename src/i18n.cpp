@@ -22,6 +22,7 @@
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <set>
 
 namespace i18n {
 namespace {
@@ -46,6 +47,7 @@ constexpr Language kLanguages[] = {
 };
 std::string g_language = "en-US";
 std::map<std::string, std::string> g_active;  // the selected language's entries; empty for English
+std::set<std::string> g_displayOnly;  // ambiguous percentages accepted as labels, never as printf formats
 
 uint64_t fnv1a(std::string_view s) {
     uint64_t h = 14695981039346656037ull;
@@ -85,8 +87,8 @@ std::string lookup(const std::string& key, std::string_view fallback) {
 }
 
 // The printf conversions in a string, found the way tools/validate_locales.py finds them (so "100% is" is prose,
-// not "% i"): %%, then flags -+#0, width, .precision, ll / l / z, and one of diuoxXfFeEgGcs.
-std::vector<std::string> formatSpecs(const std::string& s, bool plainTranslation = false) {
+// not "% i"): %%, then flags -+#0, width and .precision (digits or *), ll / l / z, and a conversion.
+std::vector<std::string> formatSpecs(const std::string& s, bool label = false) {
     auto conv = [](char c) { return c != 0 && std::strchr("diuoxXfFeEgGcs", c) != nullptr; };
     auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
     std::vector<std::string> out;
@@ -99,18 +101,19 @@ std::vector<std::string> formatSpecs(const std::string& s, bool plainTranslation
         }
         size_t j = i + 1;
         while (j < s.size() && s[j] != 0 && std::strchr("-+#0", s[j])) ++j;
-        while (j < s.size() && digit(s[j])) ++j;
-        if (j + 1 < s.size() && s[j] == '.' && digit(s[j + 1])) {
-            j += 2;
-            while (j < s.size() && digit(s[j])) ++j;
+        if (j < s.size() && s[j] == '*') ++j;
+        else while (j < s.size() && digit(s[j])) ++j;
+        if (j < s.size() && s[j] == '.') {
+            ++j;
+            if (j < s.size() && s[j] == '*') ++j;
+            else while (j < s.size() && digit(s[j])) ++j;
         }
         size_t k = j;
         if (s.compare(k, 2, "ll") == 0 && k + 2 < s.size() && conv(s[k + 2])) k += 2;
         else if (k + 1 < s.size() && (s[k] == 'l' || s[k] == 'z') && conv(s[k + 1])) ++k;
         if (k < s.size() && conv(s[k])) {
-            // For a translation with no '%' only, read a number followed by a percent and a
-            // word ("20%off") as prose. Keep checking the rest of the source for real arguments.
-            if (plainTranslation && i > 0 && digit(s[i - 1]) && k == i + 1 && k + 1 < s.size()) {
+            // "20%off" can be a label. Keep looking for other conversions in the same string.
+            if (label && i > 0 && digit(s[i - 1]) && k == i + 1 && k + 1 < s.size()) {
                 const char c = s[k + 1];
                 if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) continue;
             }
@@ -137,6 +140,7 @@ bool hasPercentN(const std::string& s) {
 bool setLanguage(const std::string& requested) {
     const std::string selected = languageCode(languageIndex(requested));
     g_active.clear();
+    g_displayOnly.clear();
     if (selected != "en-US") {
         const std::map<std::string, std::string> english = readLocale("en-US.ini");
         auto entries = readLocale(selected + ".ini");
@@ -145,11 +149,14 @@ bool setLanguage(const std::string& requested) {
             const auto& [key, value] = *it;
             const auto en = english.find(key);
             // Check both sides: a translation can drop every placeholder and have no '%' left.
-            const bool plain = value.find('%') == std::string::npos;
-            if (!plain || (en != english.end() && en->second.find('%') != std::string::npos)) {
-                const bool ok = !hasPercentN(value) &&
-                                (en == english.end() ? formatSpecs(value).empty() : formatSpecs(en->second, plain) == formatSpecs(value));
-                if (!ok) {
+            if (value.find('%') != std::string::npos || (en != english.end() && en->second.find('%') != std::string::npos)) {
+                const auto specs = formatSpecs(value);
+                const bool match = en == english.end() ? specs.empty() : formatSpecs(en->second) == specs;
+                const bool forbidden = hasPercentN(value);
+                if (!forbidden && !match && specs.empty() && en != english.end() && formatSpecs(en->second, true).empty()) {
+                    // The caller knows whether "2%dkg" will actually be formatted. Never lose that argument.
+                    g_displayOnly.insert(key);
+                } else if (forbidden || !match) {
                     if (++dropped <= 5) util::log("i18n: %s %s: its format doesn't match the English; English is shown", selected.c_str(), key.c_str());
                     it = entries.erase(it);
                     continue;
@@ -215,6 +222,13 @@ std::string heading(std::string_view source) {
 std::string tr(std::string_view source) {
     if (source.empty()) return {};
     return lookup(textKey(source), source);
+}
+
+std::string trFormat(std::string_view source) {
+    if (source.empty()) return {};
+    const std::string key = textKey(source);
+    if (g_displayOnly.count(key)) return std::string(source);
+    return lookup(key, source);
 }
 
 std::string name(const char* domain, std::string_view id, std::string_view fallback) {

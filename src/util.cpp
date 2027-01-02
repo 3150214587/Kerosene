@@ -17,7 +17,7 @@ namespace util {
 
 // 0.15.0 (#413): any length (it cut at 1,023 bytes, and saved loadouts are longer: text_format.h).
 std::string fmt(const char* f, ...) {
-    const std::string translated = i18n::tr(f ? f : "");
+    const std::string translated = i18n::trFormat(f ? f : "");
     va_list ap;
     va_start(ap, f);
     std::string out = textfmt::vformat(translated.c_str(), ap);
@@ -36,7 +36,7 @@ void log(const char* f, ...) {
 
 void notify(const char* f, ...) {
     char buf[512];
-    const std::string translated = i18n::tr(f ? f : "");
+    const std::string translated = i18n::trFormat(f ? f : "");
     va_list ap;
     va_start(ap, f);
     vsnprintf(buf, sizeof(buf), translated.c_str(), ap);
@@ -51,7 +51,7 @@ void notify(const char* f, ...) {
 void toast(const char* f, ...) {
     if (ui::settings.cleanMode) return;
     char buf[512];
-    const std::string translated = i18n::tr(f ? f : "");
+    const std::string translated = i18n::trFormat(f ? f : "");
     va_list ap;
     va_start(ap, f);
     vsnprintf(buf, sizeof(buf), translated.c_str(), ap);

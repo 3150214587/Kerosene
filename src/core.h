@@ -198,6 +198,7 @@ std::vector<std::string> languages();             // the Language list: each lan
 int languageIndex(std::string_view code);         // its place in languages(); 0 (English) for an unknown code
 const char* languageCode(int index);              // "en-US", "zh-CN", "fr-FR"... (English for a bad index)
 std::string tr(std::string_view source);
+std::string trFormat(std::string_view source);    // fmt, notify and toast require matching printf conversions
 std::string heading(std::string_view source);     // tr(), in capitals the selected language's way (a page title)
 const char* plural(long long n);                  // "s" for an English plural of n, "" in other languages
 std::string name(const char* domain, std::string_view id, std::string_view fallback);

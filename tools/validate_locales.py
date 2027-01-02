@@ -9,11 +9,9 @@ import sys
 # A literal percent followed by a word beginning with a conversion letter (for example
 # "100% is") is not a printf placeholder. The source uses the common numeric flags, so
 # omitting the space flag also avoids treating that prose as "% i".
-FORMAT = re.compile(r"%(?:%|[-+#0]*\d*(?:\.\d+)?(?:ll|l|z)?[diuoxXfFeEgGcs])")
-
-
-# As in i18n.cpp, allow "20%off" as prose only when the translation has no percent
-# signs. Width, length modifiers, %% and other conversions still have to match.
+FORMAT = re.compile(r"%(?:%|[-+#0]*(?:[0-9]*|\*)(?:\.(?:[0-9]*|\*))?(?:ll|l|z)?[diuoxXfFeEgGcs])")
+PERCENT_N = re.compile(r"%[-+ #0-9.*hlLzjtI]*n")
+# As in i18n.cpp, a label such as "20%off" can be translated without a conversion.
 COMPACT_PERCENT = re.compile(r"(?<=[0-9])%[diuoxXfFeEgGcs](?=[a-zA-Z])")
 
 
@@ -49,9 +47,14 @@ def main() -> int:
         for key, source in english.items():
             if not key.startswith("text.") or key not in values:
                 continue
-            expected = COMPACT_PERCENT.sub("", source) if "%" not in values[key] else source
-            if FORMAT.findall(expected) != FORMAT.findall(values[key]):
+            value = values[key]
+            specs = FORMAT.findall(value)
+            mismatch = FORMAT.findall(source) != specs
+            label = mismatch and not specs and not FORMAT.search(COMPACT_PERCENT.sub("", source))
+            if PERCENT_N.search(value.replace("%%", "")) or (mismatch and not label):
                 errors.append(f"format mismatch in {name}: {source!r} -> {values[key]!r}")
+            elif label:
+                print(f"note: {name}: {key} accepted for display only; printf uses English")
     if errors:
         for error in errors:
             print(error, file=sys.stderr)
