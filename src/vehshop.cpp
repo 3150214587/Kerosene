@@ -1546,14 +1546,26 @@ uint32_t widebodyPart(uint64_t model) {
     return 0;
 }
 
+void fitSingle(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, int64_t cur);  // below
 // vehicleModFits can answer -1 while ViceHook makes its catalog. Wait for a definite yes.
-uint32_t widebodySlot(const Vehicle& v, uint32_t item) {
-    if (widebodyPart(game::modelOf(v)) != item || api().fits(v, item) != 1 || vpresets::unmoddable(v)) return 0;
+bool fitWidebody(const Vehicle& v, uint32_t item) {
+    if (widebodyPart(game::modelOf(v)) != item || api().fits(v, item) != 1 || vpresets::unmoddable(v)) return false;
     freshCatalog();
     const uint32_t slot = slotOf(item);
     const vmods::CatalogItem* part = itemInfo(item);
-    if (!slot || slot == item || !part || part->setup || part->slot != slot || readSlot(v, slot) < 0) return 0;
-    return slot;
+    if (!slot || slot == item || !part || part->setup || part->slot != slot) return false;
+
+    // A menu read can be a frame behind. The game can also have a change queued outside the shop.
+    forgetCar();
+    const vmods::Info* in = infoOf(v);
+    vmods::Fitting state;
+    if (!in || !vmods::fitting(*in, &state) || !state.adding.empty() || !state.leaving.empty()) return false;
+    // A failed list read looks like an empty slot to listedOnCar. Give Back to Stock the very value checked here.
+    if (!nowParts(v).ok) return false;
+    const int64_t cur = readSlot(v, slot);
+    if (cur != listedOnCar(v, slot)) return false;
+    if (!onCar(v, item)) fitSingle(v, slot, item, false, cur);
+    return true;
 }
 
 void widebodyRow(ui::Menu& m, const Car& c) {
@@ -1564,11 +1576,11 @@ void widebodyRow(ui::Menu& m, const Car& c) {
         const Vehicle v = needCar();
         if (!v.valid()) return;
         if (stillChanging(v)) return util::notify("Still putting the last parts on: a moment");
-        const uint32_t slot = v == car ? widebodySlot(v, item) : 0;
-        if (!slot) return util::notify("Can't verify the widebody kit for this vehicle. Reopen Mod Shop and try again.");
-        if (!onCar(v, item)) fit(v, slot, item, false);
+        if (v != car || !fitWidebody(v, item))
+            util::notify("Can't verify the widebody kit for this vehicle. Reopen Mod Shop and try again.");
     }).val([car = c.v, item] {
-        return game::vehicle() == car && onCar(car, item) ? i18n::tr("Fitted") : std::string();
+        if (game::vehicle() != car || widebodyPart(game::modelOf(car)) != item) return std::string();
+        return onCar(car, item) ? i18n::tr("Fitted") : std::string();
     }).exp();
 }
 
@@ -1732,7 +1744,11 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
     if (!game::exists(v)) return;
     setups::Car c;
     if (item && isSetup(item) && readCar(v, &c)) return askSetup(v, slot, item, anyPart, itemName(item));  // 0.15.5
-    const int64_t cur = readSlot(v, slot);
+    fitSingle(v, slot, item, anyPart, readSlot(v, slot));
+}
+
+namespace {
+void fitSingle(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, int64_t cur) {
     if (!item && cur <= 0)
         if (const setups::Layer* l = layerOn(v, slot)) return askSetup(v, slot, 0, false, itemName(l->item));
     if (cur == int64_t(item)) return;
@@ -1772,6 +1788,7 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
     for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
     readAgain();  // the page too
 }
+}  // namespace
 
 std::map<uint32_t, uint32_t> stockParts(const Vehicle& v, bool upgrades) {
     std::map<uint32_t, uint32_t> out;
