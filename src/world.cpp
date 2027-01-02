@@ -319,7 +319,9 @@ void revealMap() {
         return util::notify("Press Reveal Map again to clear the fog from the whole map. It can't be undone");
     }
     g_revealAsked = -100;
-    g_revealing = jobs::post("Revealing the map", [] {
+    g_revealing = true;
+    util::notify("Revealing the map...");
+    const bool queued = jobs::post("Revealing the map", [] {
         const double started = util::now();
         int sent = 0, frames = 0;
         double sliceEnd = util::now() + kFrameBudget;
@@ -338,7 +340,7 @@ void revealMap() {
         util::notify("Map revealed: open the pause map");
         g_revealing = false;
     });
-    if (g_revealing) util::notify("Revealing the map...");
+    if (!queued) g_revealing = false;  // 0.15.7: the queue was full: it can be tried again
 }
 
 // ---- time & weather ----
