@@ -1,6 +1,10 @@
 # Kerosene v0.15.7-alpha
 
 <p align="center">
+  <img src="https://github.com/user-attachments/assets/a6fedb16-7a42-459b-a9e9-0e4ad0471837" alt="Kerosene 0.16, coming soon" width="100%">
+</p>
+
+<p align="center">
   <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
 </p>
 
