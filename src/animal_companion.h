@@ -31,6 +31,9 @@ struct Pet {
                animal != world::player() && animal != world::storyCharacter() && !pd::isPlayer(animal);
     }
 
+    // A dead ped can still be present: it needs releasing, but cannot take orders.
+    bool active() const { return present() && !pd::isKilled(animal); }
+
     void order(Mode next) {
         mode = next;
         leader = {};  // force a new task, even when repeating Follow to call it back
@@ -49,7 +52,7 @@ struct Pet {
 
     // Called at 4 Hz. The caller releases a dead companion or drops a stale handle.
     bool tick(double now) {
-        if (!present() || pd::isKilled(animal)) return false;
+        if (!active()) return false;
         const Handle me = world::player();
         const bool alive = ent::isPed(me) && !ent::isDead(me);
         const bool wait = !alive || mode == Mode::Stay || pd::inAnyVehicle(me);

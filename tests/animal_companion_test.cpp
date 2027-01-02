@@ -57,7 +57,7 @@ int main() {
     CHECK(!canFollow("Animals/Birds/Sky", "hawk"));
     CHECK(!canFollow("Police", "police"));
     Pet a;
-    CHECK(!a.tick(0));
+    CHECK(!a.active() && !a.tick(0));
     a.animal = pet;
     a.model = modelKey;
     attacking = enemy;
@@ -94,18 +94,55 @@ int main() {
     CHECK(a.tick(7) && follows == 6);
     playerNow = stranger;
     CHECK(a.tick(7.25) && followed == stranger && team == 98);
+
+    // The menu can query the slot between ticks. Only the dead ped is still ours to release.
     const int before = clears;
+    CHECK(a.active());
     missing = true;
+    CHECK(!a.present() && !a.active());
     CHECK(!a.tick(8));
     missing = false;
     ++modelKey;
+    CHECK(!a.present() && !a.active());
     CHECK(!a.tick(9));
     --modelKey;
     dead = true;
+    CHECK(a.present() && !a.active());
     CHECK(!a.tick(10));
     dead = false;
     playerNow = pet;
     CHECK(!a.tick(11) && clears == before);
+    CHECK(!a.active());
+    playerNow = me;
+    for (Handle protectedPed : {story, otherPlayer}) {
+        a.animal = protectedPed;
+        CHECK(!a.active() && !a.tick(12) && clears == before);
+    }
+
+    // Stay survives a drive. Guard drops its target in the car and reacquires it on foot.
+    a = {};
+    a.animal = pet;
+    a.model = modelKey;
+    distanceToPlayer = 25.f;
+    attacking = enemy;
+    shooting = {};
+    fights = follows = waits = 0;
+    a.order(Mode::Stay);
+    CHECK(a.tick(13) && a.waiting && waits == 1);
+    inCar = true;
+    CHECK(a.tick(13.25) && a.waiting && waits == 1);
+    inCar = false;
+    CHECK(a.tick(13.5) && a.waiting && waits == 1);
+    a.order(Mode::Guard);
+    CHECK(a.tick(13.75) && a.target == enemy && !a.waiting && fights == 1);
+    inCar = true;
+    CHECK(a.tick(14) && !a.target.valid() && a.waiting && waits == 2);
+    inCar = false;
+    CHECK(a.tick(14.25) && a.target == enemy && !a.waiting && fights == 2);
+    a.order(Mode::Follow);
+    CHECK(a.tick(14.5) && !a.target.valid() && followed == me && follows == 1);
+    a.order(Mode::Follow);
+    CHECK(a.tick(14.75) && follows == 2);
     std::printf("Animal companion: %d checks passed\n", passed);
     return 0;
 }

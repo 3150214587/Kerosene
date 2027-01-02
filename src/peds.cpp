@@ -573,6 +573,15 @@ std::string label(const models::Model& m) {
     }
     return models::prettyName(m.name);
 }
+
+// The menu can still run while a pending job delays tick(). Retire the old
+// companion before an action can reuse its slot. Drawing the row only reads it.
+bool refreshCompanion() {
+    if (g_pet.active()) return true;
+    if (g_pet.animal.valid()) releaseCompanion();
+    return false;
+}
+
 // Only take ownership of the spawner's last animal, never a nearby mission or ambient ped.
 void takeLastAnimal(bool keep) {
     const Ped p = g_last;
@@ -583,7 +592,7 @@ void takeLastAnimal(bool keep) {
         return util::notify("Spawn a living animal first");
     const auto* m = models::find(models::PEDS, game::modelOf(p));
     if (!m || !isAnimalCategory(m->category)) return util::notify("Spawn a living animal first");
-    if (keep && g_pet.animal.valid()) return util::notify("Release your current companion first");
+    if (keep && refreshCompanion()) return util::notify("Release your current companion first");
     if (keep && !companion::canFollow(m->category, m->name))
         return util::notify("Choose a land mammal, land reptile, alligator, crocodile or caiman");
 
@@ -605,7 +614,7 @@ void takeLastAnimal(bool keep) {
 }
 
 void petOrder(companion::Mode mode) {
-    if (!g_pet.present()) return util::notify("No animal companion");
+    if (!refreshCompanion()) return util::notify("No animal companion");
     g_pet.order(mode);
 }
 
@@ -625,7 +634,7 @@ int buildCompanionMenu() {
         .action("Release Last Animal", "Let your last spawned animal go wild. It can wander off or attack.",
                 [] { takeLastAnimal(false); })
         .info("Animal Companion", "Your companion waits while you are in a vehicle.", [] {
-            if (!g_pet.animal.valid()) return i18n::tr("No animal companion");
+            if (!g_pet.active()) return i18n::tr("No animal companion");
             const char* mode = g_pet.mode == companion::Mode::Stay ? "Stay Here" :
                                g_pet.mode == companion::Mode::Guard ? "Guard Me" : "Follow Me";
             return nameOf(g_pet.model) + " / " + i18n::tr(mode);
@@ -635,7 +644,7 @@ int buildCompanionMenu() {
         .action("Guard Me", "Follow and defend against nearby attackers. Some species will not fight.",
                 [] { petOrder(companion::Mode::Guard); })
         .action("Release Companion", "End all orders and restore wild behavior. Predators may attack.", [] {
-            if (!g_pet.present()) return util::notify("No animal companion");
+            if (!refreshCompanion()) return util::notify("No animal companion");
             releaseCompanion();
             util::notify("Companion released");
         });
@@ -1091,7 +1100,7 @@ int buildMenu() {
     return id;
 }
 
-bool isCompanion(const engine::Handle& e) { return e.valid() && e == g_pet.animal; }
+bool isCompanion(const engine::Handle& e) { return e == g_pet.animal && g_pet.active(); }
 void releaseCompanion() {
     if (g_pet.present()) {
         const auto h = g_pet.animal;
